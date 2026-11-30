@@ -5,7 +5,8 @@ Permite enviar archivos por TCP desde un cliente de consola, cifrándolos carác
 carácter de C con AES-256-GCM y OpenSSL. El servidor puede almacenar solamente o ejecutar
 el descifrado y conteo de palabras con tres procesos OpenMPI. La integración se ha probado
 localmente y entre dos y tres computadoras físicas, con tres procesos MPI y el cliente
-TCP en loopback en el coordinador. La integración con el hardware sigue pendiente.
+TCP en loopback en el coordinador. La salida física opcional del resultado mediante
+biblioteca y driver propio se describe en [cluster-arm.md](docs/cluster-arm.md).
 
 ## Preparación
 
@@ -94,7 +95,8 @@ Cada envío reemplaza las salidas. `make server` conserva el modo de solo almace
 utilizar uno de los dos servidores a la vez si comparten puerto. La prueba automática
 integral es `make test-cluster`; `make test-mpi` sigue siendo un diagnóstico independiente.
 No es necesario conectar la Raspberry Pi Pico H ni el brazo para estas pruebas;
-la integración física y la pantalla de selección todavía están pendientes.
+la salida física se activa por separado con `ARM_DEVICE=/dev/typistN` y requiere
+una consola local para recibir el teclado.
 
 Detalles, criterios de conteo y límites: [guía de pruebas MPI](docs/mpi-testing.md).
 Preparación y comandos para dos equipos: [prueba entre computadoras](docs/mpi-two-hosts.md).
@@ -105,41 +107,49 @@ Detalles del algoritmo: [documentación del cifrado](docs/encryption.md).
 
 El diseño actual utiliza una **Raspberry Pi Pico H original, basada en RP2040**,
 un brazo de acrílico de MicroJPM y tres servomotores: **dos SG92R y un MG90S**.
-La Pico H ejecutará firmware en C con el Pico SDK; Linux y OpenMPI se ejecutan en
+La Pico H ejecuta firmware en C con el Pico SDK; Linux y OpenMPI se ejecutan en
 las computadoras. La placa seleccionada no tiene Wi-Fi ni Bluetooth integrado.
 
-La conexión prevista es computadora Linux → **USB** → Pico H, y Pico H → **GPIO de
-control** → servos del brazo. El brazo presionará físicamente las teclas de un
-teclado conectado a la misma computadora que ejecuta el servidor:
+La conexión es computadora Linux → **USB propio** → Pico H → **GPIO PWM** → servos.
+El brazo pulsa directamente letras de un teclado conectado al equipo Linux; se
+descartó la navegación J/K/L y la pantalla de selección. No se requiere pulsador externo.
 
-| Tecla | Acción prevista en la pantalla de selección |
-| --- | --- |
-| J | Retroceder en la selección de caracteres |
-| K | Confirmar el carácter seleccionado |
-| L | Avanzar en la selección de caracteres |
+La biblioteca estática, el módulo propio del kernel y el firmware implementan pruebas
+individuales de las 26 letras A–Z mapeadas en el demo. La herramienta `armKey` solicita un Enter para aproximar
+y otro, tras inspeccionar la punta, para descender. Recibe la letra del teclado real
+y la confirma mediante la biblioteca y el driver. Se probaron físicamente Q y su
+cancelación con Ctrl+C, y después W/E/R con la ampliación. La evidencia está en
+[pruebas por USB](docs/usb-q.md). Todas las referencias están compartidas con el demo,
+conservando sus posiciones y marcas experimentales; copiarlas no acredita nuevas pruebas físicas.
 
-La pantalla de selección y el control físico **todavía están pendientes**. Ya existe
-una primera base de comunicación USB: módulo propio del kernel de Linux en C,
-biblioteca estática `.a` y firmware para la Pico H que responde `UNCONFIGURED`.
-Solo consulta estado; aún no se ha validado con una placa real ni se integra con la
-salida del servidor. El módulo y la biblioteca son componentes distintos del firmware.
-
-Se eligió una interfaz USB de fabricante para la consulta inicial. Quedan por definir
-los identificadores y el presupuesto USB, las órdenes de movimiento, la asignación y
-calibración de servos por articulación, los GPIO, la alimentación, el cableado y la
-señal de finalización. La sustitución del ESP32 de la propuesta inicial
-es una decisión de hardware; la implementación distribuida parcial y sus dependencias
-permanecen vigentes.
-
-Arquitectura prevista, herramientas y decisiones pendientes: [documentación de hardware](docs/hardware.md).
+Se utiliza una interfaz USB de fabricante y protocolo v2 de 16 bytes, con capacidades
+`0x1f` para A–Z. Actualizar juntos módulo, biblioteca y firmware. Los parámetros
+USB siguen siendo de laboratorio. El conteo se representa con QWERTYUIOP para
+1234567890, según lo confirmado por el usuario. La integración MPI ya permite
+encolar el resultado para el brazo; falta validar físicamente una secuencia
+completa y definir la señal final.
+Las referencias y los límites del montaje necesitan validación física por tecla.
 
 Para compilar la biblioteca y ejecutar sus pruebas nativas, sin conectar la placa:
 
 ```sh
 make hardware-library
 make test-hardware
+make test-arm-terminal
 ```
 
 `make driver` compila `driver/typist_usb.ko` con los encabezados del kernel. No lo carga.
 `make firmware` requiere Pico SDK y los parámetros USB explícitos. Compilación del
-firmware y comprobación física pendiente: [primera versión USB](docs/usb-bringup.md).
+firmware y pruebas actuales: [A–Z por USB](docs/usb-q.md).
+La consulta inicial v1 se conserva como antecedente en [usb-bringup.md](docs/usb-bringup.md).
+
+`armResult` recibe palabra y cantidad y solicita un único Enter para escribirlas:
+
+```sh
+sudo ./bin/armResult /dev/typist3 comun 6
+```
+
+Para el servidor distribuido, `make cluster-server ARM_DEVICE=/dev/typist3` habilita
+la cola de salida en el coordinador. El cliente confirma el procesamiento y la
+aceptación de la cola; la consola del servidor confirma la escritura física.
+Preparación de permisos, OpenMPI y pruebas: [integración del brazo](docs/cluster-arm.md).

@@ -42,7 +42,7 @@ if(NOT TARGET tinyusb_device)
     message(FATAL_ERROR "Initialize the Pico SDK lib/tinyusb submodule before building")
 endif()
 
-add_executable(typist_pico main.c statusProtocol.c usbDescriptors.c)
+add_executable(typist_pico main.c statusProtocol.c usbDescriptors.c armControl.c)
 # El SDK incluye soporte C++, pero el firmware del proyecto no requiere enlazar libstdc++.
 set_target_properties(typist_pico PROPERTIES LINKER_LANGUAGE C)
 target_include_directories(typist_pico PRIVATE ${CMAKE_CURRENT_LIST_DIR}
@@ -51,9 +51,9 @@ target_compile_definitions(typist_pico PRIVATE
     TYPIST_USB_VID=${TYPIST_USB_VID} TYPIST_USB_PID=${TYPIST_USB_PID}
     TYPIST_USB_POWER_MA=${TYPIST_USB_POWER_MA})
 # Las advertencias del proyecto se aplican a nuestras fuentes, sin alterar las del SDK.
-set_source_files_properties(main.c statusProtocol.c usbDescriptors.c PROPERTIES
+set_source_files_properties(main.c statusProtocol.c usbDescriptors.c armControl.c PROPERTIES
     COMPILE_OPTIONS "-Wall;-Wextra;-Wpedantic")
-target_link_libraries(typist_pico PRIVATE pico_stdlib pico_unique_id tinyusb_device)
+target_link_libraries(typist_pico PRIVATE pico_stdlib pico_unique_id hardware_pwm tinyusb_device)
 pico_enable_stdio_usb(typist_pico 0)
 pico_enable_stdio_uart(typist_pico 0)
 pico_add_extra_outputs(typist_pico)

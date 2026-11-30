@@ -9,11 +9,9 @@
 // Los nombres de ejes no asignan modelos de servo a articulaciones del montaje.
 // Alimentar los servos desde la fuente externa de 5 V y unir su negativo con GND de la Pico.
 // La fuente disponible es de 2 A: su suficiencia bajo carga aún debe comprobarse.
-constexpr int PIN_BASE = 18;
-constexpr int PIN_HOMBRO = 19;
-constexpr int PIN_CODO = 21;
-// Pulsador externo normalmente abierto: GP0 (pin físico 1) a GND; no es BOOTSEL.
-constexpr int PIN_ESTOP = 0;
+constexpr int PIN_BASE = TYPIST_ARM_BASE_PIN;
+constexpr int PIN_HOMBRO = TYPIST_ARM_SHOULDER_PIN;
+constexpr int PIN_CODO = TYPIST_ARM_ELBOW_PIN;
 
 constexpr int INIT_ANGLE = 90;
 constexpr int MIN_ANGLE = 0;
@@ -26,7 +24,7 @@ constexpr unsigned long KEY_FEEDBACK_TIMEOUT_MS = 80;
 constexpr unsigned long KEY_RETREAT_STEP_MS = 2;
 constexpr unsigned long KEY_RELEASE_SETTLE_MS = 20;
 // Retirada angular para el traslado; no equivale a una altura cartesiana medida.
-constexpr int TRANSFER_ELBOW_ANGLE = 180;
+constexpr int TRANSFER_ELBOW_ANGLE = TYPIST_TRANSFER_ELBOW;
 // Dejar que termine la retirada física antes de habilitar o desplazar hombro/base.
 // Es un margen temporal; no existe un sensor que confirme la altura real de la punta.
 constexpr unsigned long ELBOW_CLEARANCE_SETTLE_MS = 600;
@@ -163,33 +161,16 @@ static void detachAll() {
 }
 
 /**
- * @brief Comprueba el pulsador externo y las órdenes de paro en la entrada USB serie.
+ * @brief Comprueba las órdenes de paro en la entrada USB serie.
  * @param discardCommands Si es true, descarta otras órdenes durante un movimiento automático.
  * @return true si se detuvieron los pulsos; false si se puede continuar.
  */
 static bool checkEmergencyStop(bool discardCommands = false) {
-    if (digitalRead(PIN_ESTOP) == LOW) {
-        detachAll();
-        Serial.println("INFO: external stop; pulses disabled, servo power remains on");
-        // No permite reactivar un eje mientras se mantenga presionado el pulsador.
-        while (digitalRead(PIN_ESTOP) == LOW) {
-            while (Serial.available() > 0) {
-                (void)Serial.read();
-            }
-            delay(1);
-        }
-        // Descarta también lo recibido justo antes de soltar el pulsador.
-        while (Serial.available() > 0) {
-            (void)Serial.read();
-        }
-        return true;
-    }
-
     // En automático consume la cola completa: un paro no queda detrás de otras órdenes.
     // En manual conserva los comandos para loop hasta encontrar un paro al frente.
     while (Serial.available() > 0) {
         const int character = Serial.peek();
-        // Durante la prueba de S, s/S es realimentación; espacio, ! y pulsador siempre paran.
+        // Durante la prueba de S, s/S es realimentación; espacio y ! siempre paran.
         const bool testingS = keyFeedback.active && selectedKey->key == 'S';
         if (((character == 's' || character == 'S') && !testingS) ||
             character == '!' || character == ' ') {
@@ -425,7 +406,29 @@ static bool retreatFromSelectedKey() {
 }
 
 /**
- * @brief Retira el codo y espera su asentamiento antes de mover hombro y base por separado.
+ * @brief Habilita un eje si hace falta, espera y alcanza su consigna de aproximación.
+ * @param servoPin GPIO del eje.
+ * @param isAttached Estado de habilitación, actualizado si se activa la señal.
+ * @param current Última consigna enviada, actualizada durante el recorrido.
+ * @param target Consigna de aproximación.
+ * @return true al completar; false si se solicita paro.
+ */
+static bool moveApproachAxis(int servoPin, bool &isAttached, int &current, int target) {
+    // No habilita el siguiente eje si se solicitó paro durante el traslado anterior.
+    if (checkEmergencyStop(true)) {
+        return false;
+    }
+    if (!isAttached) {
+        attachAxis(servoPin, isAttached, current);
+        if (!waitWithStop(AXIS_ENABLE_SETTLE_MS)) {
+            return false;
+        }
+    }
+    return moveAxisSmooth(servoPin, isAttached, current, target);
+}
+
+/**
+ * @brief Retira el codo y aproxima los ejes por separado; en Q mueve el hombro al final.
  * @param allowEnable Solo la orden de aproximación permite habilitar ejes tras encender o parar.
  * @return true al alcanzar las consignas de aproximación; false ante paro o ejes inactivos.
  * No mide el recorrido real ni garantiza ausencia de obstáculos entre las calibraciones.
@@ -446,7 +449,9 @@ static bool moveToSelectedApproach(bool allowEnable = false) {
     keyFeedback.active = false;
     Serial.print("INFO: moving to ");
     Serial.print(selectedKey->key);
-    Serial.println(" approach: elbow up, clearance wait, shoulder, base, final elbow");
+    Serial.println(selectedKey->key == 'Q' ?
+        " approach: elbow up, clearance wait, base, shoulder last" :
+        " approach: elbow up, clearance wait, shoulder, base, final elbow");
     if (!attachedBase || !attachedHombro || !attachedCodo) {
         Serial.println("WARN: enabling uses commanded positions, not measured joint angles");
     }
@@ -463,29 +468,26 @@ static bool moveToSelectedApproach(bool allowEnable = false) {
         !waitWithStop(ELBOW_CLEARANCE_SETTLE_MS)) {
         return false;
     }
-    Serial.println("INFO: elbow clearance wait complete; moving shoulder then base");
+    Serial.println("INFO: elbow clearance wait complete");
 
     // Cada eje sin señal recibe primero su última consigna. Se deja tiempo para asentarse
     // y se mueve un motor por vez; las consignas restantes se mantienen.
-    if (!attachedHombro) {
-        attachAxis(PIN_HOMBRO, attachedHombro, posHombro);
-        if (!waitWithStop(AXIS_ENABLE_SETTLE_MS)) {
+    if (selectedKey->key == 'Q') {
+        // En Q, orientar la base antes de adelantar el hombro evita el choque informado.
+        if (!moveApproachAxis(PIN_BASE, attachedBase, posBase, selectedKey->approach.base) ||
+            !moveApproachAxis(PIN_HOMBRO, attachedHombro, posHombro,
+                              selectedKey->approach.shoulder)) {
+            return false;
+        }
+    } else {
+        if (!moveApproachAxis(PIN_HOMBRO, attachedHombro, posHombro,
+                              selectedKey->approach.shoulder) ||
+            !moveApproachAxis(PIN_BASE, attachedBase, posBase, selectedKey->approach.base) ||
+            !moveAxisSmooth(PIN_CODO, attachedCodo, posCodo, selectedKey->approach.elbow)) {
             return false;
         }
     }
-    if (!moveAxisSmooth(PIN_HOMBRO, attachedHombro, posHombro,
-                        selectedKey->approach.shoulder)) {
-        return false;
-    }
-    if (!attachedBase) {
-        attachAxis(PIN_BASE, attachedBase, posBase);
-        if (!waitWithStop(AXIS_ENABLE_SETTLE_MS)) {
-            return false;
-        }
-    }
-    if (!moveAxisSmooth(PIN_BASE, attachedBase, posBase, selectedKey->approach.base) ||
-        !moveAxisSmooth(PIN_CODO, attachedCodo, posCodo, selectedKey->approach.elbow) ||
-        !waitWithStop(TRANSFER_SETTLE_MS)) {
+    if (!waitWithStop(TRANSFER_SETTLE_MS)) {
         return false;
     }
     Serial.println("INFO: approach commands complete; physical position is not sensed");
@@ -546,7 +548,7 @@ static bool testSelectedKey() {
     unexpectedKeyFeedback = {0, {0, 0, 0}};
     Serial.print("INFO: ");
     Serial.print(selectedKey->key);
-    Serial.println(" cycle started; space/! or the external button stops it");
+    Serial.println(" cycle started; space/! stops it");
     if (selectedKey->key == 'S') {
         Serial.println("INFO: s/S is expected keyboard feedback during this S cycle");
     }
@@ -630,7 +632,7 @@ static void testHolaWord() {
     constexpr int sequenceCount = sizeof(sequence) / sizeof(sequence[0]);
     keyFeedback.active = false;
     Serial.println("INFO: HOLA sequence started; keep monitor focused, do not type letters");
-    Serial.println("INFO: space/! or external button cancels the entire sequence");
+    Serial.println("INFO: space/! cancels the entire sequence");
 
     for (int index = 0; index < sequenceCount; index++) {
         // O pertenece a la fila superior; H/L/A, a la central. La selección no mueve ejes.
@@ -697,7 +699,7 @@ static void jogActiveAxis(int delta) {
 }
 
 /**
- * @brief Describe los comandos del demo y el cableado del pulsador externo.
+ * @brief Describe los comandos del demo y el paro desde el teclado.
  */
 static void printHelp() {
     Serial.println("INFO: Pico H servo demo v21; hardware PWM 50 Hz; USB serial 115200");
@@ -726,7 +728,6 @@ static void printHelp() {
     Serial.println("  *             : toggle the onboard LED (GP25); l also works in QWERTY");
     Serial.println("  Space / !     : disable all servo pulses (power remains on)");
     Serial.println("  s / S         : stop, except while receiving feedback in an S trial");
-    Serial.println("  External stop : normally-open button between GP0 and GND, not BOOTSEL");
     Serial.println("  ?             : show help; h also works in QWERTY; no Enter required");
     Serial.println("INFO: ASDFGHJKL letters are ignored as commands in that row; use > and arrows");
     Serial.println("INFO: bottom row reserves ZXCVBNM and home letters; use /, ], > and ;");
@@ -737,13 +738,12 @@ static void printHelp() {
 }
 
 /**
- * @brief Configura la Pico H con los tres canales sin pulsos y el pulsador con pull-up.
+ * @brief Configura la Pico H con los tres canales sin pulsos.
  */
 void setup() {
     Serial.begin(115200);
     pinMode(LED_BUILTIN, OUTPUT);
     digitalWrite(LED_BUILTIN, LOW);
-    pinMode(PIN_ESTOP, INPUT_PULLUP);
 
     // A 1 MHz, cada paso equivale a 1 us: TOP=19999 produce un período de 20 ms.
     // PwmOut de esta versión de Mbed fija TOP=1000 y no alcanza 50 Hz a 133 MHz.
@@ -780,7 +780,7 @@ void setup() {
 }
 
 /**
- * @brief Atiende comandos USB serie y paro físico sin esperar indefinidamente al monitor.
+ * @brief Atiende comandos y paro por USB serie sin esperar indefinidamente al monitor.
  */
 void loop() {
     static bool serialConnected = false;

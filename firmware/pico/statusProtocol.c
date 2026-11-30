@@ -2,7 +2,7 @@
 
 int picoStatusReply(unsigned char requestType, unsigned char request, unsigned short value,
                     unsigned short index, unsigned short length, TypistStatusFrame *response) {
-    const TypistStatusFrame unconfigured = TYPIST_STATUS_INITIALIZER;
+    const TypistStatusFrame idle = TYPIST_STATUS_INITIALIZER;
 
     // No acepta transferencias de salida, otras interfaces, longitudes ni versiones implícitas.
     if (response == 0 || requestType != TYPIST_USB_REQUEST_TYPE ||
@@ -10,6 +10,6 @@ int picoStatusReply(unsigned char requestType, unsigned char request, unsigned s
         index != TYPIST_USB_INTERFACE || length != TYPIST_STATUS_SIZE) {
         return 0;
     }
-    *response = unconfigured;
+    *response = idle;
     return 1;
 }

@@ -20,7 +20,8 @@ typedef enum {
     TRANSFER_READY = 1,
     TRANSFER_INVALID = 2,
     TRANSFER_IO_ERROR = 3,
-    TRANSFER_INCOMPLETE = 4
+    TRANSFER_INCOMPLETE = 4,
+    TRANSFER_ARM_QUEUED = 5
 } TransferStatus;
 
 /**

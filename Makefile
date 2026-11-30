@@ -22,9 +22,11 @@ OUTPUT_FILE ?= output/cifrado.bin
 KEY_FILE ?= keys/client.key
 PLAIN_FILE ?= output/descifrado.txt
 COUNTS_FILE ?= output/conteos.txt
+ARM_DEVICE ?=
 
 .PHONY: all client server cluster-server keygen test test-mpi test-cluster clean \
-        hardware-library driver firmware test-hardware clean-driver
+        hardware-library driver firmware test-hardware test-arm-terminal test-arm-result \
+        test-cluster-arm clean-driver
 
 all: bin/client bin/server
 
@@ -38,8 +40,11 @@ server: bin/server
 cluster-server: bin/clusterServer
 	mkdir -p "$$(dirname -- "$(OUTPUT_FILE)")" "$$(dirname -- "$(PLAIN_FILE)")" \
 		"$$(dirname -- "$(COUNTS_FILE)")"
-	exec $(MPIEXEC) $(MPI_FLAGS) -np 3 ./bin/clusterServer "$(ADDRESS)" "$(PORT)" \
-		"$(OUTPUT_FILE)" "$(PLAIN_FILE)" "$(COUNTS_FILE)" "$(KEY_FILE)"
+	$(if $(strip $(ARM_DEVICE)),TYPIST_ARM_TERMINAL="$${TYPIST_ARM_TERMINAL:-$$(tty)}") \
+		exec $(MPIEXEC) $(MPI_FLAGS) $(if $(strip $(ARM_DEVICE)),--stdin none) \
+		-np 3 ./bin/clusterServer "$(ADDRESS)" "$(PORT)" \
+		"$(OUTPUT_FILE)" "$(PLAIN_FILE)" "$(COUNTS_FILE)" "$(KEY_FILE)" \
+		$(if $(strip $(ARM_DEVICE)),--arm "$(ARM_DEVICE)")
 
 keygen:
 	mkdir -p "$$(dirname -- "$(KEY_FILE)")"
@@ -57,9 +62,12 @@ bin/server: server/main.c server/server.c server/server.h common/protocol.c \
 
 bin/clusterServer: server/cluster.c server/server.c server/server.h server/wordCount.c \
                    server/wordCount.h common/protocol.c common/protocol.h \
-                   common/crypto.c common/crypto.h | bin
-	$(MPICC) $(CPPFLAGS) $(CFLAGS) server/cluster.c server/server.c server/wordCount.c \
-		common/protocol.c common/crypto.c $(LDFLAGS) $(LDLIBS) -lcrypto -o $@
+                   common/crypto.c common/crypto.h server/armOutput.c server/armOutput.h \
+                   library/armSequence.h build/libtypist.a | bin
+	$(MPICC) $(CPPFLAGS) $(CFLAGS) -Ilibrary -Iinclude -pthread \
+		server/cluster.c server/server.c server/wordCount.c server/armOutput.c \
+		common/protocol.c common/crypto.c build/libtypist.a \
+		$(LDFLAGS) $(LDLIBS) -lcrypto -o $@
 
 bin/tcpPeer: tests/tcpPeer.c common/protocol.c common/protocol.h common/crypto.c common/crypto.h | bin
 	$(CC) $(CPPFLAGS) $(CFLAGS) tests/tcpPeer.c common/protocol.c common/crypto.c \
@@ -81,12 +89,33 @@ build/armDevice.o: library/armDevice.c library/armDevice.h include/typistIoctl.h
                    include/typistUsbProtocol.h | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -Ilibrary -c library/armDevice.c -o $@
 
-build/libtypist.a: build/armDevice.o
-	$(AR) rcs $@ $<
+build/armSequence.o: library/armSequence.c library/armSequence.h library/armDevice.h \
+                     include/typistUsbProtocol.h | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -Ilibrary -c library/armSequence.c -o $@
+
+build/libtypist.a: build/armDevice.o build/armSequence.o
+	$(AR) rcs $@ $^
 
 bin/armStatus: tools/armStatus.c library/armDevice.h build/libtypist.a | bin
-	$(CC) $(CPPFLAGS) $(CFLAGS) -Ilibrary tools/armStatus.c build/libtypist.a \
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Ilibrary -Iinclude tools/armStatus.c build/libtypist.a \
 		$(LDFLAGS) $(LDLIBS) -o $@
+
+bin/armKey: tools/armKey.c library/armDevice.h include/typistArmCalibration.h build/libtypist.a | bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Ilibrary -Iinclude tools/armKey.c build/libtypist.a \
+		$(LDFLAGS) $(LDLIBS) -o $@
+
+bin/armControlTest: tests/armControlTest.c firmware/pico/armControl.c \
+                    firmware/pico/armControl.h include/typistUsbProtocol.h \
+                    include/typistArmCalibration.h | bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -Ifirmware/pico tests/armControlTest.c \
+		firmware/pico/armControl.c $(LDFLAGS) $(LDLIBS) -o $@
+
+bin/armKeyPeer: tools/armKey.c tests/armKeyPeer.c firmware/pico/armControl.c \
+                firmware/pico/armControl.h include/typistArmCalibration.h \
+                include/typistIoctl.h library/armDevice.h build/libtypist.a | bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -Ilibrary -Ifirmware/pico tools/armKey.c \
+		tests/armKeyPeer.c firmware/pico/armControl.c build/libtypist.a \
+		$(LDFLAGS) -Wl,--wrap=ioctl $(LDLIBS) -o $@
 
 bin/armDeviceTest: tests/armDeviceTest.c firmware/pico/statusProtocol.c \
                    firmware/pico/statusProtocol.h include/typistIoctl.h \
@@ -95,7 +124,37 @@ bin/armDeviceTest: tests/armDeviceTest.c firmware/pico/statusProtocol.c \
 		firmware/pico/statusProtocol.c build/libtypist.a \
 		$(LDFLAGS) -Wl,--wrap=ioctl $(LDLIBS) -o $@
 
-hardware-library: build/libtypist.a bin/armStatus
+bin/armSequenceTest: tests/armSequenceTest.c library/armSequence.h build/libtypist.a \
+                     firmware/pico/armControl.c firmware/pico/armControl.h \
+                     include/typistArmCalibration.h | bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Iinclude -Ilibrary -Ifirmware/pico \
+		tests/armSequenceTest.c firmware/pico/armControl.c build/libtypist.a \
+		$(LDFLAGS) -Wl,--wrap=ioctl -Wl,--wrap=clock_gettime $(LDLIBS) -o $@
+
+bin/armResult: tools/armResult.c server/armOutput.c server/armOutput.h \
+               library/armSequence.h build/libtypist.a | bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Ilibrary -Iinclude -Iserver -pthread \
+		tools/armResult.c server/armOutput.c build/libtypist.a $(LDFLAGS) $(LDLIBS) -o $@
+
+bin/armResultPeer: tools/armResult.c server/armOutput.c server/armOutput.h \
+                   library/armSequence.h tests/armKeyPeer.c firmware/pico/armControl.c \
+                   firmware/pico/armControl.h include/typistArmCalibration.h build/libtypist.a | bin
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Ilibrary -Iinclude -Iserver -Ifirmware/pico -pthread \
+		tools/armResult.c server/armOutput.c tests/armKeyPeer.c firmware/pico/armControl.c \
+		build/libtypist.a $(LDFLAGS) -Wl,--wrap=ioctl $(LDLIBS) -o $@
+
+bin/clusterServerPeer: server/cluster.c server/server.c server/wordCount.c server/armOutput.c \
+                       server/armOutput.h library/armSequence.h tests/armKeyPeer.c \
+                       firmware/pico/armControl.c firmware/pico/armControl.h \
+                       include/typistArmCalibration.h include/typistUsbProtocol.h \
+                       common/protocol.c common/protocol.h common/crypto.c common/crypto.h \
+                       build/libtypist.a | bin
+	$(MPICC) $(CPPFLAGS) $(CFLAGS) -Ilibrary -Iinclude -Ifirmware/pico -pthread \
+		server/cluster.c server/server.c server/wordCount.c server/armOutput.c \
+		tests/armKeyPeer.c firmware/pico/armControl.c common/protocol.c common/crypto.c \
+		build/libtypist.a $(LDFLAGS) -Wl,--wrap=ioctl $(LDLIBS) -lcrypto -o $@
+
+hardware-library: build/libtypist.a bin/armStatus bin/armKey bin/armResult
 
 driver:
 	$(MAKE) -C "$(KERNEL_BUILD)" M="$(CURDIR)/driver" modules
@@ -107,8 +166,19 @@ firmware:
 		$(FIRMWARE_CMAKE_FLAGS)
 	$(CMAKE) --build "$(FIRMWARE_BUILD)"
 
-test-hardware: bin/armDeviceTest
+test-hardware: bin/armDeviceTest bin/armControlTest bin/armSequenceTest
 	./bin/armDeviceTest
+	./bin/armControlTest
+	./bin/armSequenceTest
+
+test-arm-terminal: bin/armKeyPeer
+	python3 tests/armKeyTerminal.py
+
+test-arm-result: bin/armResultPeer
+	python3 tests/armResultTerminal.py
+
+test-cluster-arm: bin/clusterServerPeer bin/client
+	MPIEXEC="$(MPIEXEC)" python3 tests/clusterArm.py
 
 clean-driver:
 	$(MAKE) -C "$(KERNEL_BUILD)" M="$(CURDIR)/driver" clean
@@ -133,3 +203,8 @@ clean:
 	rm -f bin/mpiSmoke
 	rm -f bin/clusterServer
 	rm -f bin/armStatus bin/armDeviceTest build/armDevice.o build/libtypist.a
+	rm -f bin/armKey bin/armControlTest
+	rm -f bin/armKeyPeer
+	rm -f bin/armResult build/armSequence.o
+	rm -f bin/armSequenceTest
+	rm -f bin/armResultPeer bin/clusterServerPeer

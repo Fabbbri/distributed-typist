@@ -18,6 +18,7 @@ typedef struct {
     struct mutex ioMutex;
     struct kref reference;
     TypistStatusFrame *response;
+    TypistCommandFrame *command;
     bool disconnected;
 } TypistDevice;
 
@@ -47,11 +48,12 @@ static void deleteDevice(struct kref *reference) {
 
     usb_put_dev(device->usbDevice);
     kfree(device->response);
+    kfree(device->command);
     kfree(device);
 }
 
 /**
- * @brief Consulta EP0 y valida ocho bytes del protocolo propio.
+ * @brief Consulta EP0 y valida el estado v2 del protocolo propio.
  * @param device Dispositivo conectado, con ioMutex adquirido o aún dentro de probe.
  * @return 0 con respuesta válida, o un errno negativo de USB/protocolo.
  */
@@ -112,28 +114,49 @@ static int releaseDevice(struct inode *inode, struct file *file) {
 }
 
 /**
- * @brief Ejecuta exclusivamente la consulta de estado de la ABI propia del módulo.
+ * @brief Transporta consultas y órdenes validadas de la ABI propia.
  * @param file Descriptor con referencia al dispositivo, no NULL.
- * @param command TYPIST_IOCTL_STATUS; cualquier otro comando se rechaza.
- * @param argument Dirección de usuario que recibirá una respuesta completa.
+ * @param command TYPIST_IOCTL_STATUS o TYPIST_IOCTL_COMMAND.
+ * @param argument Dirección de usuario de la trama de entrada o salida.
  * @return 0 si copia el estado, o errno negativo ante fallo, desconexión o ABI desconocida.
  */
 static long ioctlDevice(struct file *file, unsigned int command, unsigned long argument) {
     TypistDevice *device = file->private_data;
     int result;
 
-    if (command != TYPIST_IOCTL_STATUS) {
+    if (command != TYPIST_IOCTL_STATUS && command != TYPIST_IOCTL_COMMAND) {
         return -ENOTTY;
+    }
+    if (command == TYPIST_IOCTL_COMMAND && !(file->f_mode & FMODE_WRITE)) {
+        return -EBADF;
     }
     result = mutex_lock_interruptible(&device->ioMutex);
     if (result != 0) {
         return result;
     }
     // Serializa las consultas y la desconexión para no reutilizar un dispositivo retirado.
-    result = device->disconnected ? -ENODEV : queryStatus(device);
-    if (result == 0 && copy_to_user((void __user *)argument, device->response,
-                                    sizeof(*device->response)) != 0) {
+    if (device->disconnected) {
+        result = -ENODEV;
+    } else if (command == TYPIST_IOCTL_STATUS) {
+        result = queryStatus(device);
+        if (result == 0 && copy_to_user((void __user *)argument, device->response,
+                                        sizeof(*device->response)) != 0) {
+            result = -EFAULT;
+        }
+    } else if (copy_from_user(device->command, (void __user *)argument,
+                               sizeof(*device->command)) != 0) {
         result = -EFAULT;
+    } else if (!typistCommandIsValid(device->command)) {
+        result = -EINVAL;
+    } else {
+        // USB recibe memoria de heap. No reintenta órdenes que pueden haber sido aceptadas.
+        result = usb_control_msg(device->usbDevice, usb_sndctrlpipe(device->usbDevice, 0),
+                                 TYPIST_USB_REQUEST_COMMAND, TYPIST_USB_COMMAND_TYPE,
+                                 TYPIST_PROTOCOL_VERSION, TYPIST_USB_INTERFACE,
+                                 device->command, sizeof(*device->command), TYPIST_USB_TIMEOUT_MS);
+        if (result >= 0) {
+            result = result == sizeof(*device->command) ? 0 : -EPROTO;
+        }
     }
     mutex_unlock(&device->ioMutex);
     return result;
@@ -178,7 +201,8 @@ static int probeDevice(struct usb_interface *interface, const struct usb_device_
     mutex_init(&device->ioMutex);
     kref_init(&device->reference);
     device->response = kmalloc(sizeof(*device->response), GFP_KERNEL);
-    if (device->response == NULL) {
+    device->command = kmalloc(sizeof(*device->command), GFP_KERNEL);
+    if (device->response == NULL || device->command == NULL) {
         result = -ENOMEM;
         goto cleanup;
     }
@@ -194,7 +218,7 @@ static int probeDevice(struct usb_interface *interface, const struct usb_device_
         usb_set_intfdata(interface, NULL);
         goto cleanup;
     }
-    dev_info(&interface->dev, "typist USB status device registered, minor=%d\n", interface->minor);
+    dev_info(&interface->dev, "typist USB v2 device registered, minor=%d\n", interface->minor);
     return 0;
 
 cleanup:
@@ -251,4 +275,4 @@ static void __exit terminateDriver(void) {
 module_init(initializeDriver);
 module_exit(terminateDriver);
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("Project-specific Pico H USB status driver; no servo motion yet");
+MODULE_DESCRIPTION("Project-specific Pico H USB v2 driver: status and 26 mapped letter trials");

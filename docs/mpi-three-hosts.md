@@ -333,5 +333,10 @@ el cifrado de los campos de protocolo que siguen en claro. SSH no cifra por sí 
 el tráfico MPI. La Pico H, el driver, la biblioteca y la pantalla siguen fuera de
 esta prueba; su integración física permanece pendiente.
 
+La salida opcional del resultado al brazo se añadió después de esta validación.
+Su activación, terminal local y confirmaciones se describen en
+[cluster-arm.md](cluster-arm.md); no se atribuye a esta prueba histórica una
+validación física de esa integración.
+
 Las opciones generales de lanzamiento se describen en el
 [manual oficial de mpirun de la serie 4.1](https://www.open-mpi.org/doc/v4.1/man1/mpirun.1.php).

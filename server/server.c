@@ -132,11 +132,18 @@ static void handleTransfer(int socketFd, const char *outputPath,
     stagingPath[0] = '\0';
     printf("INFO: stored encrypted container (%" PRIu64 " bytes) in %s\n", fileSize, outputPath);
     // El modo distribuido solo confirma éxito cuando los tres rangos completan su trabajo.
-    if (processor != NULL && processor(outputPath, context) == -1) {
-        perror("ERROR: process received file");
-        goto cleanup;
-    }
     status = TRANSFER_SUCCESS;
+    if (processor != NULL) {
+        int processed = processor(outputPath, context);
+        if (processed < 0 || processed > 1) {
+            status = TRANSFER_IO_ERROR;
+            perror("ERROR: process received file");
+            goto cleanup;
+        }
+        if (processed == 1) {
+            status = TRANSFER_ARM_QUEUED;
+        }
+    }
 
 cleanup:
     // Un fallo previo a rename elimina el temporal y conserva la salida anterior.

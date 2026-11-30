@@ -10,6 +10,11 @@ profundidades de pulsación de esa fila todavía son experimentales.
 ZXCVBNM tiene las aproximaciones de la última medición del usuario y una primera
 pasada que registró una letra por tecla. Los límites inferiores siguen siendo experimentales.
 
+Las 26 referencias se guardan en `../include/typistArmCalibration.h`, compartido con
+el firmware USB en C. `include/keyCalibration.h` adapta esa tabla al formato del demo.
+La migración conserva exactamente las aproximaciones, los límites de descenso y
+las marcas experimentales originales; no cambia los comandos del demo.
+
 ## Pruebas con traslado automático (demo v21)
 
 Compilar y cargar desde PlatformIO con el entorno `pico`. Abrir el monitor a 115200
@@ -121,8 +126,8 @@ letra esperada inicia la retirada. Un carácter imprimible incorrecto también i
 la retirada y se informa en el registro. El traslado conserva el codo primero a 180°,
 la espera de 600 ms, y después hombro y base. `b` no ejecuta lotes en esta fila experimental.
 
-**Durante el ciclo de S, `s` y `S` son la respuesta esperada del teclado.** Espacio,
-`!` y el pulsador externo GP0–GND siguen deteniendo los pulsos en todo momento.
+**Durante el ciclo de S, `s` y `S` son la respuesta esperada del teclado.** Espacio y
+`!` siguen deteniendo los pulsos en todo momento.
 Fuera de ese ciclo, `s` y `S` conservan su función de paro, incluso durante el traslado
 hacia S. Durante una prueba de otra tecla, `s` y `S` también paran.
 
@@ -156,7 +161,7 @@ un contacto ni un límite mecánico confirmado para estas siete teclas.
    enfocado y no escribir la letra esperada durante el ciclo.
 3. Pulsar `]` para seleccionar X y repetir `>` y `;`, por separado. Continuar con
    `]` para C, V, B, N y M. `[` selecciona la tecla anterior, sin mover el brazo.
-4. Espacio, `!` y el pulsador externo detienen los pulsos en todo momento.
+4. Espacio y `!` detienen los pulsos en todo momento.
 
 Cada ciclo se retira al recibir la primera letra esperada o un carácter incorrecto.
 Sin realimentación no sobrepasa el límite experimental. Al trasladarse se conserva
@@ -198,14 +203,16 @@ confirmaciones aparecerá `HOLA sequence complete; confirmed key sequence = hola
 Todavía depende del retorno del monitor; una aplicación diferente con el foco no
 devolverá las letras y la secuencia se cancelará al faltar la primera confirmación.
 
-Espacio, `!`, el pulsador externo o `s`/`S` cancelan esta prueba. Para volver a probar
+Espacio, `!` o `s`/`S` cancelan esta prueba. Para volver a probar
 hay que enviar una nueva orden `&`; las órdenes recibidas durante movimientos se
 consumen y no quedan como pruebas pendientes.
 
 ## Recorrido y paro
 
 El traslado solicita primero el codo a 180° y espera 600 ms adicionales antes de
-habilitar o mover hombro y base. Después mueve hombro al destino, base al destino
+habilitar o mover hombro y base. Para Q mueve primero la base a 160 y al final
+el hombro a 150, conservando el codo a 180 para evitar el choque informado por el usuario.
+Para las demás letras mueve hombro al destino, base al destino
 y finalmente codo a la aproximación guardada. Durante ambos desplazamientos el codo
 conserva 180°. La espera también se cumple si la consigna ya era 180°, porque una
 retirada anterior puede seguir en curso. Un paro durante esa espera cancela el
@@ -226,7 +233,7 @@ antes de continuar. Tras un reinicio esas
 consignas de base y hombro son 90°. Sin sensores de posición, la primera habilitación
 puede producir un salto desde la posición física real.
 
-Espacio, `!` o el pulsador externo GP0–GND detienen los pulsos y cancelan la
+Espacio o `!` detienen los pulsos y cancelan la
 secuencia pendiente; no cortan la alimentación de los servos. Después de un paro,
 `t` y `b` no reactivan los motores. Inspeccionar el montaje y usar deliberadamente
 `>` para recuperar la aproximación, o los controles manuales si hace falta corregirla.

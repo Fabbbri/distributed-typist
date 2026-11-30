@@ -2,6 +2,7 @@
 #include "crypto.h"
 #include "protocol.h"
 #include "wordCount.h"
+#include "armOutput.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -25,6 +26,7 @@ typedef struct {
     const char *plainPath;
     const char *countsPath;
     int rank;
+    ArmOutput *armOutput;
     char hostname[MPI_MAX_PROCESSOR_NAME + 1];
 } ClusterContext;
 
@@ -375,7 +377,7 @@ cleanup:
  * @brief Procesa un archivo recibido con los tres rangos y publica texto y conteos globales.
  * @param encryptedPath Ruta cifrada publicada por el servidor TCP, no NULL.
  * @param opaqueContext ClusterContext prestado del rango 0.
- * @return 0 tras completar todo el procesamiento, -1 con errno ante un fallo de este archivo.
+ * @return 0 al completar, 1 con salida física encolada o -1 con errno ante fallo.
  */
 static int processReceivedFile(const char *encryptedPath, void *opaqueContext) {
     ClusterContext *context = opaqueContext;
@@ -428,6 +430,18 @@ static int processReceivedFile(const char *encryptedPath, void *opaqueContext) {
         goto cleanup;
     }
     result = 0;
+    if (winner != NULL && context->armOutput != NULL) {
+        // Copia el resultado antes de liberar counts; el hilo físico nunca llama a MPI.
+        if (armOutputSubmit(context->armOutput, winner->word, winner->count) == -1) {
+            result = -1;
+            goto cleanup;
+        }
+        printf("INFO: arm result queued word=%s count=%" PRIu64
+               "; physical completion reported on coordinator terminal\n",
+               winner->word, winner->count);
+        (void)fflush(stdout);
+        result = 1;
+    }
 
 cleanup:
     clearWordCounts(&counts);
@@ -527,7 +541,7 @@ static void stopWorkers(const ClusterContext *context) {
 /**
  * @brief Inicia exactamente tres rangos, uno servidor/trabajador y dos trabajadores remotos.
  * @param argumentCount Cantidad de argumentos, incluido el ejecutable.
- * @param arguments Ejecutable, IPv4 local, puerto, cifrado, descifrado, conteos y clave local.
+ * @param arguments Ejecutable, IPv4, puerto, cifrado, descifrado, conteos, clave y --arm opcional.
  * @return EXIT_SUCCESS al detenerse, EXIT_FAILURE ante errores de configuración o servicio.
  */
 int main(int argumentCount, char *arguments[]) {
@@ -537,22 +551,27 @@ int main(int argumentCount, char *arguments[]) {
     int ready = 0;
     int allReady = 0;
     int result = EXIT_FAILURE;
+    int threadSupport = 0;
 
-    if (MPI_Init(&argumentCount, &arguments) != MPI_SUCCESS) {
-        fprintf(stderr, "ERROR: MPI_Init failed\n");
+    if (MPI_Init_thread(&argumentCount, &arguments, MPI_THREAD_FUNNELED,
+                        &threadSupport) != MPI_SUCCESS) {
+        fprintf(stderr, "ERROR: MPI_Init_thread failed\n");
         return EXIT_FAILURE;
     }
     checkMpi(MPI_Comm_set_errhandler(MPI_COMM_WORLD, MPI_ERRORS_RETURN), "error handler");
     checkMpi(MPI_Comm_rank(MPI_COMM_WORLD, &context.rank), "rank");
     checkMpi(MPI_Comm_size(MPI_COMM_WORLD, &processCount), "size");
     // La validación colectiva también cubre argumentos distintos en un arranque MPMD.
-    ready = argumentCount == 7 && processCount == CLUSTER_PROCESS_COUNT;
+    ready = (argumentCount == 7 || (argumentCount == 9 &&
+        strcmp(arguments[7], "--arm") == 0 && arguments[8][0] != 0)) &&
+        processCount == CLUSTER_PROCESS_COUNT && threadSupport >= MPI_THREAD_FUNNELED;
     checkMpi(MPI_Allreduce(&ready, &allReady, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD),
              "argument validation");
     if (!allReady) {
         if (context.rank == 0) {
             fprintf(stderr, "Usage: mpirun -np 3 %s <loopback-ipv4> <port> "
-                    "<encrypted-file> <plain-file> <counts-file> <key-file>\n", arguments[0]);
+                    "<encrypted-file> <plain-file> <counts-file> <key-file> "
+                    "[--arm /dev/typistN]\n", arguments[0]);
         }
         goto cleanup;
     }
@@ -576,6 +595,21 @@ int main(int argumentCount, char *arguments[]) {
         abortCluster("invalid processor name");
     }
     context.hostname[hostnameLength] = '\0';
+    ready = 1;
+    if (context.rank == 0 && argumentCount == 9) {
+        const char *terminalPath = getenv("TYPIST_ARM_TERMINAL");
+        context.armOutput = armOutputStart(arguments[8], terminalPath == NULL ?
+                                           "/dev/tty" : terminalPath);
+        if (context.armOutput == NULL) {
+            perror("ERROR: initialize arm output on coordinator");
+            ready = 0;
+        }
+    }
+    checkMpi(MPI_Allreduce(&ready, &allReady, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD),
+             "arm startup");
+    if (!allReady) {
+        goto cleanup;
+    }
     if (context.rank == 0) {
         printf("INFO: cluster coordinator pid=%ld processes=%d\n",
                (long)getpid(), processCount);
@@ -589,6 +623,7 @@ int main(int argumentCount, char *arguments[]) {
     }
 
 cleanup:
+    armOutputClose(context.armOutput);
     // Todos los rangos liberan la clave y finalizan después de cerrar mensajes y temporales.
     OPENSSL_cleanse(context.key, sizeof(context.key));
     if (MPI_Finalize() != MPI_SUCCESS) {

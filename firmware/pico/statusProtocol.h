@@ -4,14 +4,14 @@
 #include "typistUsbProtocol.h"
 
 /**
- * @brief Valida la petición USB propia y construye un estado sin movimientos habilitados.
+ * @brief Valida la petición USB propia y construye un estado inicial sin señales habilitadas.
  * @param requestType bmRequestType: entrada, fabricante, destinatario interfaz.
  * @param request Código de consulta de estado.
  * @param value Versión requerida del protocolo.
  * @param index Número de interfaz USB.
  * @param length Longitud exacta requerida para la respuesta.
  * @param response Destino no NULL; permanece intacto al rechazar una petición.
- * @return 1 si acepta y escribe ocho bytes; 0 si debe rechazar mediante STALL.
+ * @return 1 si acepta y escribe TYPIST_STATUS_SIZE bytes; 0 para STALL.
  */
 int picoStatusReply(unsigned char requestType, unsigned char request, unsigned short value,
                     unsigned short index, unsigned short length, TypistStatusFrame *response);

@@ -27,8 +27,13 @@ int main(int argumentCount, char *arguments[]) {
     if (armGetStatus(deviceFd, &status) == -1) {
         perror("ERROR: query Pico H status");
     } else {
-        if (printf("INFO: Pico H protocol=%u state=UNCONFIGURED capabilities=STATUS_ONLY\n",
-                   (unsigned int)status.protocolVersion) < 0) {
+        if (printf("INFO: Pico H protocol=%u state=%u capabilities=0x%02x error=%u "
+                   "id=%u key=%c feedback=%u unexpected=%c\n",
+                   (unsigned int)status.protocolVersion, (unsigned int)status.state,
+                   (unsigned int)status.capabilities, (unsigned int)status.error,
+                   (unsigned int)status.commandId, status.key != 0 ? status.key : '-',
+                   (unsigned int)status.feedbackCount,
+                   status.unexpectedKey != 0 ? status.unexpectedKey : '-') < 0) {
             perror("ERROR: write device status");
         } else {
             result = EXIT_SUCCESS;

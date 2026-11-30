@@ -135,6 +135,10 @@ static int checkStatus(int socketFd, TransferStatus expectedStatus) {
         return -1;
     }
     // Un estado válido también es un error si no corresponde a la fase actual.
+    if (expectedStatus == TRANSFER_SUCCESS && status == TRANSFER_ARM_QUEUED) {
+        puts("INFO: processing confirmed; arm result queued; physical completion is pending");
+        return 0;
+    }
     if (status != expectedStatus) {
         fprintf(stderr, "ERROR: unexpected server status %u (expected %u)\n",
                 (unsigned int)status, (unsigned int)expectedStatus);

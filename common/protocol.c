@@ -160,7 +160,7 @@ int sendStatus(int socketFd, TransferStatus status) {
     unsigned char statusByte = (unsigned char)status;
 
     // Valida el valor original antes de transmitir su representación de un byte.
-    if (status < TRANSFER_SUCCESS || status > TRANSFER_INCOMPLETE) {
+    if (status < TRANSFER_SUCCESS || status > TRANSFER_ARM_QUEUED) {
         errno = EINVAL;
         return -1;
     }
@@ -178,7 +178,7 @@ int receiveStatus(int socketFd, TransferStatus *status) {
         return -1;
     }
     // Solo convierte a la enumeración los códigos que el protocolo reconoce.
-    if (statusByte > TRANSFER_INCOMPLETE) {
+    if (statusByte > TRANSFER_ARM_QUEUED) {
         errno = EPROTO;
         return -1;
     }

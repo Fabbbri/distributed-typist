@@ -1,7 +1,7 @@
 #ifndef SERVER_H
 #define SERVER_H
 
-/** Procesador opcional: recibe la ruta cifrada publicada y devuelve 0 o -1. */
+/** Procesador opcional: 0 completado, 1 procesado con salida física encolada, -1 error. */
 typedef int (*FileProcessor)(const char *encryptedPath, void *context);
 
 /**
@@ -22,6 +22,7 @@ int runServer(const char *address, const char *port, const char *outputPath);
  * @param context Contexto prestado que se entrega a processor.
  * @return 0 al detenerse, -1 ante errores del servicio.
  * Un fallo del procesador conserva el cifrado recibido y se informa al cliente como error.
+ * El resultado 1 envía TRANSFER_ARM_QUEUED: la escritura física aún puede fallar.
  */
 int runServerWithProcessor(const char *address, const char *port, const char *outputPath,
                            FileProcessor processor, void *context);

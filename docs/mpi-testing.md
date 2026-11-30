@@ -6,12 +6,12 @@ Esta prueba utiliza el cliente real, TCP y tres procesos MPI en Linux, sin máqu
 virtuales ni el hardware del dispositivo. El rango 0 atiende al cliente y procesa una
 parte; los rangos 1 y 2 procesan las otras dos. Son tres trabajadores efectivos.
 
-El hardware previsto es una Raspberry Pi Pico H original (RP2040), conectada por USB
-a la computadora del servidor, y un brazo que pulsará J/K/L en el teclado de ese mismo
-equipo. El driver propio, la biblioteca `.a` y el firmware tienen una base inicial de
-consulta de estado USB, todavía sin validación física ni integración con el servidor.
-La pantalla de selección sigue pendiente. Estas pruebas no validan pulsaciones físicas ni selección
-de caracteres; el detalle del diseño está en [hardware.md](hardware.md).
+El hardware vigente es una Raspberry Pi Pico H original (RP2040), conectada por USB
+a la computadora del servidor, y un brazo que pulsa directamente letras de su teclado.
+La consulta y las pulsaciones individuales tienen la evidencia de [usb-q.md](usb-q.md).
+La salida opcional del resultado MPI al brazo se activa según
+[cluster-arm.md](cluster-arm.md). Las pruebas de esta guía conservan el modo sin
+hardware; no validan pulsaciones físicas.
 
 En Debian/Ubuntu:
 
