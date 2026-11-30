@@ -279,6 +279,26 @@ partialFiles=("$testDir"/outputDirectory.part.*)
 stopServer
 printf 'PASS: final publication failure is reported and cleaned up\n'
 
+peerPort=$(bin/tcpPeer port)
+bin/tcpPeer delayedAck "$peerPort" >"$testDir/peer.log" 2>&1 &
+peerPid=$!
+waitReady "$peerPid" "$testDir/peer.log"
+timeout 20 bin/client 127.0.0.1 "$peerPort" "$testDir/small.txt" \
+    >"$testDir/delayed-ack.log" 2>&1 || fail 'client rejected delayed processing confirmation'
+grep -q 'INFO: transfer confirmed' "$testDir/delayed-ack.log" || fail 'missing delayed confirmation'
+wait "$peerPid" || fail 'delayed ACK peer failed'
+peerPid=""
+printf 'PASS: final confirmation may take longer than ten seconds\n'
+
+peerPort=$(bin/tcpPeer port)
+bin/tcpPeer stalledReady "$peerPort" >"$testDir/peer.log" 2>&1 &
+peerPid=$!
+waitReady "$peerPid" "$testDir/peer.log"
+expectFailure bin/client 127.0.0.1 "$peerPort" "$testDir/small.txt"
+wait "$peerPid" || fail 'client did not retain its short initial timeout'
+peerPid=""
+printf 'PASS: initial READY timeout remains ten seconds\n'
+
 for testMode in drop noAck invalidStatus; do
     peerPort=$(bin/tcpPeer port)
     bin/tcpPeer "$testMode" "$peerPort" >"$testDir/peer.log" 2>&1 &

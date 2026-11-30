@@ -22,6 +22,8 @@
 #define TYPIST_R_APPROACH_ELBOW 165
 #define TYPIST_R_PRESS_ELBOW 45
 #define TYPIST_TRANSFER_ELBOW 180
+// Espera máxima en el límite de descenso sin letra recibida; no modifica la consigna.
+#define TYPIST_ARM_CONTACT_WAIT_MS 250
 
 /** Referencia del demo; estimated conserva el origen experimental del contacto. */
 typedef struct {
@@ -35,7 +37,8 @@ typedef struct {
 
 // Orden alfabético para compartir el mapa completo entre C y el demo C++.
 // Q/W/E/R son referencias completas. Las restantes conservan las aproximaciones
-// y los límites experimentales del demo, sin convertirlos en calibraciones medidas.
+// y los límites experimentales del demo, con los ajustes posteriores documentados,
+// sin convertirlos en calibraciones medidas.
 #ifdef __cplusplus
 static constexpr TypistKeyCalibration TYPIST_KEY_CALIBRATIONS[] = {
 #else
@@ -61,11 +64,12 @@ static const TypistKeyCalibration TYPIST_KEY_CALIBRATIONS[] = {
     {'R', TYPIST_R_BASE, TYPIST_R_SHOULDER, TYPIST_R_APPROACH_ELBOW, TYPIST_R_PRESS_ELBOW, 0},
     {'S', 150, 100, 180, 38, 1},
     {'T', 108, 90, 165, 38, 1},
-    {'U', 80, 85, 165, 38, 1},
+    {'U', 75, 85, 165, 38, 1},
     {'V', 125, 35, 180, 38, 1},
     {'W', TYPIST_W_BASE, TYPIST_W_SHOULDER, TYPIST_W_APPROACH_ELBOW, TYPIST_W_PRESS_ELBOW, 0},
     {'X', 155, 60, 180, 38, 1},
-    {'Y', 96, 80, 165, 38, 1},
+    // Ajuste experimental hacia Y tras observar la punta entre T e Y; validar en el montaje.
+    {'Y', 90, 80, 165, 38, 1},
     {'Z', 170, 80, 180, 38, 1}
 };
 

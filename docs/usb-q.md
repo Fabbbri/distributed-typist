@@ -381,3 +381,101 @@ La mejoría tras el ajuste no constituye una medición eléctrica que demuestre
 por sí sola el mecanismo del fallo. No acredita nuevas pruebas de otras letras.
 El driver y la ABI no cambian. Los nuevos mensajes del host ya están compilados
 en `bin/armKey`.
+
+## 11. Corrección experimental de la aproximación a Y — 30/11/2026
+
+Durante la escritura del conteo, el usuario informó que la punta quedaba entre T
+e Y y no pulsaba Y correctamente. Se preparó un ajuste de la base de Y de 96° a
+90° en la tabla compartida `include/typistArmCalibration.h`. Sigue el sentido de
+base decreciente de T hacia Y/U; la magnitud de 6° es una primera corrección
+experimental, pendiente de observación física. Hombro 80°, codo de aproximación
+165° y límite de descenso 38° se conservan.
+
+El cambio se aplica al firmware USB y al demo porque ambos consumen la misma
+tabla. Recompilar el host no cambia la referencia que ejecuta la Pico: se debe
+compilar y cargar el firmware actualizado. No cambia la ABI ni requiere recargar
+el módulo Linux. Después de la carga, probar `armKey /dev/typistN Y`: primer Enter
+para aproximar, inspección sin contacto y segundo Enter solo si coincide con Y.
+Cancelar si la punta sigue desviada. Esta modificación no acredita una nueva
+pulsación física ni una calibración medida.
+
+Pasaron `make hardware-library test-hardware` y la compilación del firmware con
+Pico SDK 2.3.1, TinyUSB fijado por ese SDK y Arm GCC 16.1.0 disponible en este
+equipo. La construcción queda separada en `build/pico-y`; no reutiliza la caché
+antigua de `build/pico` cuyas herramientas temporales ya no existen.
+
+```sh
+make firmware CMAKE=/home/jian/.platformio/packages/tool-cmake/bin/cmake \
+    PICO_SDK_PATH="$PWD/build/pico-sdk" \
+    USB_VID=0xcafe USB_PID=0x4000 USB_POWER_MA=100 \
+    FIRMWARE_BUILD=build/pico-y \
+    FIRMWARE_CMAKE_FLAGS='-DPICO_NO_PICOTOOL=1 -DPICO_TOOLCHAIN_PATH=/home/jian/.platformio/packages/toolchain-rp2040-earlephilhower/bin'
+
+/home/jian/.platformio/packages/tool-picotool-rp2040-earlephilhower/picotool \
+    uf2 convert build/pico-y/typist_pico.elf build/pico-y/typist_pico.uf2 \
+    --family 0xe48bff56 --platform rp2040
+```
+
+Se verificó en el binario compilado la entrada Y `{90,80,165}`, límite 38 y marca
+experimental. Se validaron la familia RP2040 y las direcciones del UF2 dentro de
+la flash de 2 MiB. SHA-256 de `build/pico-y/typist_pico.uf2`:
+`cb69c515c44e61ddebc53288f7b648fbdc0347bf70babc5d6bae795a0b4b96f6`.
+Este artefacto está preparado; su carga y la comprobación física de Y siguen
+pendientes.
+
+## 12. Espera adicional en el límite de pulsación — 30/11/2026
+
+El usuario informó pulsaciones que a veces no alcanzaban a registrar una tecla y
+solicitó probar un contacto más prolongado. La espera sin realimentación al llegar
+al límite inferior pasa de 80 a 250 ms. `TYPIST_ARM_CONTACT_WAIT_MS`, en la cabecera
+compartida de calibración, fija ese margen tanto para el firmware USB como para
+el demo. La consigna se mantiene durante la espera; no aumenta la profundidad,
+la velocidad, el ancho de los pulsos ni el par nominal del servo.
+
+La primera letra recibida, correcta o incorrecta, sigue iniciando la retirada
+inmediatamente. No se mantiene una tecla que ya produjo un evento, para reducir
+repeticiones. Si no llega ninguna letra en 250 ms, se retira y comunica el error
+de tecla ausente. STOP y la supervisión del host conservan su prioridad; la espera
+es cooperativa y no bloquea la atención USB.
+
+Pasaron las pruebas nativas, ASan/UBSan del controlador sin LeakSanitizer y las
+pruebas de terminal de Q correcta y ausente, con teclado e ioctl simulados. Las
+pruebas nuevas verifican una respuesta demorada 200 ms, la espera completa sin
+letra, posiciones constantes en el límite y cancelación durante esa espera. La
+eficacia mecánica está pendiente de ensayo físico; este cambio no acredita que
+el origen del fallo sea temporal.
+
+Se compiló con las mismas herramientas de la sección 11, sustituyendo el
+directorio de construcción por `FIRMWARE_BUILD=build/pico-hold`. Conversión a UF2:
+
+```sh
+/home/jian/.platformio/packages/tool-picotool-rp2040-earlephilhower/picotool \
+    uf2 convert build/pico-hold/typist_pico.elf build/pico-hold/typist_pico.uf2 \
+    --family 0xe48bff56 --platform rp2040
+```
+
+Se comprobó el plazo de 250 ms en el controlador compilado, la referencia Y
+`{90,80,165}` de la sección 11 y los 90 bloques UF2 para RP2040 dentro de la flash
+de 2 MiB. SHA-256 de `build/pico-hold/typist_pico.uf2`:
+`0f52831ffbde19acb340d171700546c10c44cff504191211e8bd8b5731e05145`.
+La imagen está preparada y todavía no se ha cargado. Para el ensayo, detener el
+servidor, apagar la fuente de servos, cargar este UF2 por BOOTSEL y comprobar el
+nodo real antes de volver a usar `armKey` o la integración MPI.
+
+## 13. Ajuste propuesto de U por el usuario — 30/11/2026
+
+El usuario informó que U quedaba entre Y, U y 7 y cambió su base de 80° a 75°.
+Se conservó ese valor en la tabla compartida, con hombro 85°, codo de aproximación
+165°, límite 38° y marca experimental. El sentido coincide con la base decreciente
+de Y hacia I; todavía falta comprobar que la nueva postura centre U y que el
+descenso mantenga la punta sobre ella. No se ajustaron otros ejes a partir de esa
+descripción.
+
+Pasaron `make test-hardware`, la compilación del firmware y la comprobación del
+binario: U `{75,85,165}`, Y `{90,80,165}` y espera de contacto 250 ms. La imagen
+preparada es `build/pico-u/typist_pico.uf2`, con 90 bloques RP2040 dentro de la
+flash de 2 MiB. SHA-256:
+`128e49b35dd3bacb04b5f73e470ba46c53a668034a4f5db5e82f793b38dbebed`.
+Se generó con las herramientas de la sección 11 y `FIRMWARE_BUILD=build/pico-u`.
+La herramienta `armKey` también se recompiló para mostrar la nueva referencia.
+La carga y la validación física de esta revisión siguen pendientes.

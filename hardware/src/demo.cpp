@@ -20,7 +20,7 @@ constexpr int MAX_ANGLE = 180;
 constexpr int JOG_STEP = 5;
 constexpr int FINE_STEP = 1;
 constexpr int STEP_DELAY_MS = 18;
-constexpr unsigned long KEY_FEEDBACK_TIMEOUT_MS = 80;
+constexpr unsigned long KEY_FEEDBACK_TIMEOUT_MS = TYPIST_ARM_CONTACT_WAIT_MS;
 constexpr unsigned long KEY_RETREAT_STEP_MS = 2;
 constexpr unsigned long KEY_RELEASE_SETTLE_MS = 20;
 // Retirada angular para el traslado; no equivale a una altura cartesiana medida.

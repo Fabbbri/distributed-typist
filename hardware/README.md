@@ -12,8 +12,9 @@ pasada que registró una letra por tecla. Los límites inferiores siguen siendo 
 
 Las 26 referencias se guardan en `../include/typistArmCalibration.h`, compartido con
 el firmware USB en C. `include/keyCalibration.h` adapta esa tabla al formato del demo.
-La migración conserva exactamente las aproximaciones, los límites de descenso y
-las marcas experimentales originales; no cambia los comandos del demo.
+La migración original conservó las aproximaciones, los límites de descenso y
+las marcas experimentales. La tabla compartida también incorpora los ajustes
+posteriores documentados aquí; los comandos del demo se conservan.
 
 ## Pruebas con traslado automático (demo v21)
 
@@ -35,9 +36,15 @@ la tecla seleccionada. Para cambiar a Q, W o E, seleccionar `4`, `5` o `6` y des
 usar `t` o `b`. No es necesario ajustar los tres ejes manualmente.
 
 Cada ciclo desciende hasta recibir la primera letra esperada y se retira rápidamente.
-Sin realimentación, llega como máximo al límite guardado, espera hasta 80 ms y se
+Sin realimentación, llega como máximo al límite guardado, espera hasta 250 ms y se
 retira. El lote se cancela si un ciclo no recibe exactamente una letra o se solicita
 un paro. Las observaciones no modifican automáticamente las calibraciones.
+
+El margen de contacto aumentó de 80 a 250 ms el 30/11/2026 para probar si el servo
+necesita más tiempo para alcanzar la consigna final. Se comparte con el firmware
+USB mediante `TYPIST_ARM_CONTACT_WAIT_MS`. La primera letra sigue iniciando la
+retirada de inmediato; no se sostiene una tecla ya confirmada. El cambio no aumenta
+el par del servo ni la profundidad del descenso y está pendiente de ensayo físico.
 
 ## Prueba de T por aproximación empírica
 
@@ -72,8 +79,8 @@ siendo experimentales.
 | Tecla | Selección | Aproximación base/hombro/codo | Límite experimental del codo |
 | --- | --- | --- | --- |
 | T | `8` | 108 / 90 / 165 | 38 |
-| Y | `9` | 96 / 80 / 165 | 38 |
-| U | `0` | 80 / 85 / 165 | 38 |
+| Y | `9` | 90 / 80 / 165 | 38 |
+| U | `0` | 75 / 85 / 165 | 38 |
 | I | `n` desde U | 65 / 80 / 165 | 38 |
 | O | `n` desde I | 50 / 80 / 165 | 38 |
 | P | `n` desde O | 35 / 95 / 165 | 38 |
@@ -81,6 +88,19 @@ siendo experimentales.
 El usuario aclaró la duplicación inicial de O/P y después cambió el codo de aproximación
 de I/O/P de 90° a 165°. La tabla refleja esta última corrección.
 El límite 38° de U/I/O/P sigue siendo experimental, no una posición de pulsación enseñada.
+
+El 30/11/2026 el usuario informó que Y quedaba entre T e Y durante la secuencia
+del resultado distribuido. Se preparó una corrección experimental de base de 96°
+a 90°, siguiendo el sentido de la tabla hacia U, sin cambiar hombro, codo ni límite
+de descenso. Los 6° son una primera corrección por probar, no una medición del
+contacto. Comprobar la aproximación antes de autorizar el descenso. La referencia
+sigue marcada como experimental y requiere cargar el firmware actualizado.
+
+Posteriormente el usuario cambió la base de U de 80° a 75° tras observar la punta
+entre Y, U y 7. Se conserva su ajuste propuesto con hombro 85°, codo 165° y límite
+38°, todavía como referencia experimental. El sentido de base coincide con el
+avance de Y hacia I, pero no demuestra que ese valor centre U ni corrija la
+desviación hacia la fila numérica. Inspeccionar la aproximación antes de pulsar.
 
 `n` selecciona la siguiente tecla y `m` la anterior en QWERTYUIOP; ninguno mueve el
 brazo. En los extremos la selección se conserva, sin volver al otro lado de la fila.

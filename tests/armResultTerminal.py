@@ -13,7 +13,7 @@ import termios
 import time
 
 
-def run_case(mode):
+def run_case(mode, word="común", count=6, expected_word="COMUN", expected_keys="COMUNU"):
     """Comprueba autorización única, secuencia completa, repetición y restauración de terminal."""
     master, slave = pty.openpty()
     original = termios.tcgetattr(slave)
@@ -26,7 +26,7 @@ def run_case(mode):
     environment = os.environ.copy()
     environment["TYPIST_TEST_NOTIFY_PRESS"] = "1"
     process = subprocess.Popen(
-        ["bin/armResultPeer", "/dev/null", "común", "6"],
+        ["bin/armResultPeer", "/dev/null", word, str(count)],
         stdin=slave, stdout=slave, stderr=slave, env=environment,
         preexec_fn=connect_terminal,
     )
@@ -67,10 +67,20 @@ def run_case(mode):
         assert process.returncode == (0 if mode == "success" else 1), (mode, output)
         assert termios.tcgetattr(slave) == original, (mode, "terminal not restored", output)
         if mode == "success":
-            assert b"confirmed sequence=COMUNY (6 letters)" in output, output
-            assert b"".join(re.findall(rb"TEST: press key=([A-Z])", output)) == b"COMUNY", output
+            expected_sequence = expected_keys.encode()
+            assert f"confirmed sequence={expected_keys} ({len(expected_keys)} letters)".encode() \
+                in output, output
+            assert b"".join(re.findall(rb"TEST: press key=([A-Z])", output)) \
+                == expected_sequence, output
+            transition = output.index(b"numeric mode active: QWERTYUIOP -> 0123456789")
+            assert output.count(b"numeric mode active:") == 1, output
+            assert f"TYPING: {expected_word}\r\n".encode() in output[:transition], output
+            assert f"TYPING: {expected_word} {count}\r\n".encode() in output[transition:], output
+            assert f"RESULT: {expected_word} {count}\r\n".encode() in output, output
         else:
             assert b"PASS:" not in output, (mode, output)
+            assert b"RESULT:" not in output, (mode, output)
+            assert b"numeric mode active:" not in output, (mode, output)
             assert fed <= 1, (mode, output)
         print(f"PASS: result terminal {mode}", flush=True)
     finally:
@@ -84,3 +94,4 @@ def run_case(mode):
 if __name__ == "__main__":
     for case in ("success", "repeat", "cancel", "signal"):
         run_case(case)
+    run_case("success", word="q", count=10, expected_word="Q", expected_keys="QWQ")

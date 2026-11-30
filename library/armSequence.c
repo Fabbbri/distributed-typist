@@ -100,7 +100,7 @@ int armPrepareResult(const char *word, uint64_t count, ArmResult *result) {
     ArmResult prepared = {.count = count};
     const unsigned char *cursor = (const unsigned char *)word;
     char digits[ARM_COUNT_BYTES];
-    const char mapping[] = "PQWERTYUIO";
+    const char mapping[] = ARM_COUNT_KEY_MAP;
     size_t length = 0;
 
     if (word == NULL || result == NULL || count == 0) {
@@ -369,6 +369,11 @@ int armWriteResult(int deviceFd, const ArmResult *result, const ArmSequenceIo *i
         unsigned char pending;
         int input;
 
+        // El consumidor cambia la representación solo después de confirmar toda la palabra.
+        if (index == wordLength &&
+            sequenceProgress(io, "number-mode", index, total, 0) == -1) {
+            goto cleanup;
+        }
         if (sequenceProgress(io, index < wordLength ? "word" : "count", index, total,
                              key) == -1) {
             goto cleanup;

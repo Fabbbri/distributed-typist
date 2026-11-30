@@ -14,17 +14,24 @@ la representación física: no cambia los diccionarios ni la comparación de pal
 del algoritmo distribuido. Una entrada UTF-8 inválida o con caracteres sin
 representación se rechaza antes del movimiento. Si no quedan letras, tampoco se escribe.
 
-El usuario confirmó la correspondencia:
+La correspondencia vigente, solicitada el 30/11/2026, empieza en Q=0:
 
-| Dígito | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 0 |
+| Dígito | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Tecla | Q | W | E | R | T | Y | U | I | O | P |
 
-Por ejemplo, `común` con conteo 6 produce `COMUNY`; `hola` con conteo 10 produce
-`HOLAQP`. La consola muestra por separado palabra, cantidad decimal y cantidad
-codificada. Se mantienen pausas entre letras y entre palabra y cantidad. No se
-presiona espacio: esa tecla no está mapeada. Se admiten conteos positivos de 64 bits
-y palabras de hasta 4096 bytes, sin truncarlos.
+Por ejemplo, `común` con conteo 6 pulsa `COMUNU`; `hola` con conteo 10 pulsa
+`HOLAWQ`. Durante la palabra la consola presenta las letras confirmadas. Al terminar
+la palabra y su pausa de liberación cambia automáticamente a modo numérico, con
+`QWERTYUIOP -> 0123456789`. Las confirmaciones del conteo aparecen como dígitos y la
+salida completa es `RESULT: COMUN 6` o `RESULT: HOLA 10`. Cada resultado comienza de
+nuevo en modo de letras; este modo solo afecta a la presentación en nuestra consola.
+
+Las letras originales del teclado se entregan al firmware para comprobar la tecla
+física realmente pulsada. La conversión no inventa eventos ni cambia el mapa global
+del teclado. Se mantienen las pausas entre teclas. El espacio visible entre palabra
+y cantidad lo presenta la consola; el brazo no pulsa espacio. Se admiten conteos
+positivos de 64 bits y palabras de hasta 4096 bytes, sin truncarlos.
 
 ## Biblioteca y ejecución
 
@@ -61,7 +68,8 @@ solicita un Enter por tecla. La consola muestra las letras confirmadas y solo al
 terminar todos los movimientos, verificaciones y STOP imprime:
 
 ```text
-PASS: arm result complete; confirmed sequence=COMUNY (6 letters)
+RESULT: COMUN 6
+PASS: arm result complete; confirmed sequence=COMUNU (6 letters)
 ```
 
 Una cancelación o error puede dejar un prefijo escrito; inspeccionarlo antes de
@@ -122,9 +130,10 @@ principal y se solicita `MPI_THREAD_FUNNELED`.
 
 ## Confirmaciones, errores y cierre
 
-La escritura física puede tardar minutos y el cliente tiene una espera de red
-de diez segundos. Por eso el procesamiento devuelve el estado adicional
-`TRANSFER_ARM_QUEUED=5`: el cliente actualizado informa «processing confirmed; arm
+La escritura física puede tardar minutos y se confirma por separado del procesamiento
+MPI. El cliente mantiene diez segundos por operación durante la transferencia y
+espera hasta 300 segundos por la confirmación final del procesamiento y encolado.
+El estado adicional `TRANSFER_ARM_QUEUED=5` informa «processing confirmed; arm
 result queued; physical completion is pending». No significa que el brazo haya
 terminado. Solo la consola del coordinador registra la confirmación física final.
 Los clientes anteriores deben actualizarse para reconocer el nuevo estado DTP2.
@@ -164,10 +173,18 @@ el recorrido de software, no pulsaciones físicas ni tres computadoras distintas
 
 Pasaron las pruebas nativas y ASan/UBSan de la secuencia, los cuatro casos de
 terminal (éxito, repetición, Esc y SIGTERM), las pruebas TCP existentes y las pruebas
-MPI existentes con OpenMPI 4.1.6 local. La prueba integral adicional confirmó
-COMUN/6 → COMUNY, cola llena sin reemplazo, ausencia de movimiento antes de Enter,
-cancelación ante repetición sin otra letra y cierre del coordinador restaurando
+MPI existentes con OpenMPI 4.1.6 local. La prueba integral inicial, con el mapa
+anterior Q=1, confirmó COMUN/6 → COMUNY, cola llena sin reemplazo, ausencia de
+movimiento antes de Enter, cancelación ante repetición sin otra letra y cierre del coordinador restaurando
 terminal y primer plano. El ioctl y el teclado de esa prueba son simulados.
+
+Con el nuevo mapa Q=0 pasaron las pruebas nativas, ASan/UBSan de la secuencia sin
+LeakSanitizer, cinco casos de terminal y la integración MPI con ioctl simulado.
+Se comprobó la transición una sola vez después de toda la palabra, los diez
+dígitos, `COMUNU` presentado como `COMUN 6`, y Q conservada como letra en la palabra
+seguida de W/Q presentadas como el conteo 10. Cancelar en la transición no envía
+ninguna orden de conteo; una repetición en el primer dígito tampoco permite avanzar.
+Los fallos de terminal no publican un `RESULT` completo y restauran sus atributos.
 
 La escritura física de una palabra y su conteo mediante esta nueva integración
 está pendiente. Las pulsaciones individuales y la consulta USB anteriores están

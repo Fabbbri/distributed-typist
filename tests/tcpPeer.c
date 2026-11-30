@@ -175,7 +175,7 @@ static int exerciseServer(int socketFd, const char *mode) {
 /**
  * @brief Atiende una conexión para probar desconexiones y confirmaciones del cliente real.
  * @param listenerFd Socket de escucha que conserva el llamador.
- * @param mode drop, noAck o invalidStatus.
+ * @param mode drop, noAck, invalidStatus, delayedAck o stalledReady.
  * @return 0 si se completó la situación de prueba, -1 ante un error del auxiliar.
  */
 static int exerciseClient(int listenerFd, const char *mode) {
@@ -183,6 +183,7 @@ static int exerciseClient(int listenerFd, const char *mode) {
     int result = -1;
     uint64_t fileSize = 0;
     FILE *discardFile = NULL;
+    const struct timespec responseDelay = {SOCKET_TIMEOUT_SECONDS + 2, 0};
 
     // El coordinador espera este aviso antes de iniciar el cliente real.
     if (puts("INFO: listening") == EOF || fflush(stdout) == EOF) {
@@ -202,6 +203,14 @@ static int exerciseClient(int listenerFd, const char *mode) {
         result = sendAll(connectionFd, &invalidStatus, 1);
         goto cleanup;
     }
+    if (strcmp(mode, "stalledReady") == 0) {
+        // El cliente debe cerrar por su plazo inicial, sin esperar el plazo largo de procesamiento.
+        if (nanosleep(&responseDelay, NULL) == -1) {
+            goto cleanup;
+        }
+        result = expectStreamEnd(connectionFd);
+        goto cleanup;
+    }
     if (sendStatus(connectionFd, TRANSFER_READY) == -1) {
         goto cleanup;
     }
@@ -216,13 +225,21 @@ static int exerciseClient(int listenerFd, const char *mode) {
         result = setsockopt(connectionFd, SOL_SOCKET, SO_LINGER,
                             &resetConnection, sizeof(resetConnection));
     } else {
-        // Consume todo el archivo, pero cierra sin confirmar para ejercitar la pérdida del ACK.
+        // Consume el cuerpo y distingue una confirmación demorada de una conexión sin ACK.
         discardFile = tmpfile();
         if (discardFile == NULL || receiveFile(connectionFd, discardFile, fileSize) == -1 ||
             expectStreamEnd(connectionFd) == -1) {
             goto cleanup;
         }
         result = 0;
+        if (strcmp(mode, "delayedAck") == 0) {
+            // Supera el antiguo plazo de diez segundos sin modificar la transferencia inicial.
+            if (nanosleep(&responseDelay, NULL) == -1) {
+                result = -1;
+                goto cleanup;
+            }
+            result = sendStatus(connectionFd, TRANSFER_SUCCESS);
+        }
     }
 
 cleanup:
@@ -273,7 +290,8 @@ int main(int argumentCount, char *arguments[]) {
     }
     // Selecciona el papel del auxiliar según se pruebe el cliente o el servidor real.
     isListener = strcmp(arguments[1], "drop") == 0 || strcmp(arguments[1], "noAck") == 0 ||
-        strcmp(arguments[1], "invalidStatus") == 0;
+        strcmp(arguments[1], "invalidStatus") == 0 ||
+        strcmp(arguments[1], "delayedAck") == 0 || strcmp(arguments[1], "stalledReady") == 0;
     if (isListener) {
         if (setsockopt(socketFd, SOL_SOCKET, SO_REUSEADDR,
                        &reuseAddress, sizeof(reuseAddress)) == -1 ||

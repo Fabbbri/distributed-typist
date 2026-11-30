@@ -11,10 +11,12 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #define COMMAND_BUFFER_SIZE (PATH_MAX + 32)
 #define DEFAULT_KEY_FILE "keys/client.key"
+#define PROCESSING_TIMEOUT_SECONDS 300
 
 typedef enum {
     COMMAND_READ_ERROR = -1,
@@ -131,7 +133,13 @@ static int checkStatus(int socketFd, TransferStatus expectedStatus) {
     TransferStatus status = TRANSFER_INVALID;
 
     if (receiveStatus(socketFd, &status) == -1) {
-        perror("ERROR: receive server status; transfer not confirmed");
+        if (expectedStatus == TRANSFER_SUCCESS &&
+            (errno == EAGAIN || errno == EWOULDBLOCK || errno == ETIMEDOUT)) {
+            fprintf(stderr, "ERROR: processing confirmation timed out; "
+                    "check the server before sending the file again\n");
+        } else {
+            perror("ERROR: receive server status; transfer not confirmed");
+        }
         return -1;
     }
     // Un estado válido también es un error si no corresponde a la fase actual.
@@ -149,6 +157,7 @@ static int checkStatus(int socketFd, TransferStatus expectedStatus) {
 
 int runClient(const char *address, const char *port, const char *filePath) {
     struct sockaddr_in endpoint;
+    const struct timeval processingTimeout = {PROCESSING_TIMEOUT_SECONDS, 0};
     uint64_t fileSize = 0;
     FILE *input = NULL;
     int socketFd = -1;
@@ -195,7 +204,18 @@ int runClient(const char *address, const char *port, const char *filePath) {
         perror("ERROR: finish outgoing stream");
         goto cleanup;
     }
-    // Haber enviado todos los bytes no basta: el servidor debe confirmar su almacenamiento.
+    // MPI puede tardar más que una operación de red: amplía solo la espera del estado final.
+    if (setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO,
+                   &processingTimeout, sizeof(processingTimeout)) == -1) {
+        perror("ERROR: configure processing confirmation timeout");
+        goto cleanup;
+    }
+    if (printf("INFO: upload complete; waiting for server processing (up to %d seconds)\n",
+               PROCESSING_TIMEOUT_SECONDS) < 0 || fflush(stdout) == EOF) {
+        perror("ERROR: report processing wait");
+        goto cleanup;
+    }
+    // Haber enviado todos los bytes no basta: el servidor debe confirmar el procesamiento.
     if (checkStatus(socketFd, TRANSFER_SUCCESS) == -1) {
         goto cleanup;
     }

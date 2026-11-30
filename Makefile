@@ -23,12 +23,22 @@ KEY_FILE ?= keys/client.key
 PLAIN_FILE ?= output/descifrado.txt
 COUNTS_FILE ?= output/conteos.txt
 ARM_DEVICE ?=
+THREE_HOST_RUNNER ?= build/three-host/run-current.sh
 
 .PHONY: all client server cluster-server keygen test test-mpi test-cluster clean \
         hardware-library driver firmware test-hardware test-arm-terminal test-arm-result \
-        test-cluster-arm clean-driver
+        test-cluster-arm clean-driver run
 
 all: bin/client bin/server
+
+# Reutilizar la versión de OpenMPI compatible con las tres computadoras.
+run: MPICC = $(CURDIR)/build/openmpi-4.1.6/bin/mpicc
+run: bin/client bin/clusterServer
+	@ADDRESS="$(ADDRESS)" PORT="$(PORT)" INPUT_DIR="$(INPUT_DIR)" \
+		KEY_FILE="$(KEY_FILE)" OUTPUT_FILE="$(OUTPUT_FILE)" \
+		PLAIN_FILE="$(PLAIN_FILE)" COUNTS_FILE="$(COUNTS_FILE)" \
+		ARM_DEVICE="$(ARM_DEVICE)" THREE_HOST_RUNNER="$(THREE_HOST_RUNNER)" \
+		bash tools/runTerminals.sh
 
 client: bin/client
 	TYPIST_KEY_FILE="$(KEY_FILE)" exec ./bin/client --interactive "$(ADDRESS)" "$(PORT)" "$(INPUT_DIR)"

@@ -84,10 +84,11 @@ conserva el modo de solo almacenamiento; no iniciar ambos servidores en el mismo
 
 Variables: `PORT`, `ADDRESS` (solo loopback), `KEY_FILE`, `OUTPUT_FILE`, `PLAIN_FILE`,
 `COUNTS_FILE`, `MPICC`, `MPIEXEC` y `MPI_FLAGS`. Cliente y servidor deben usar el mismo
-puerto y clave. El cliente conserva diez segundos de espera por operación de recepción;
-un procesamiento largo puede superar su espera final y perder la confirmación aunque
-el servidor termine después. Esta etapa está orientada a pruebas locales pequeñas;
-no se ha medido escalabilidad ni aceleración.
+puerto y clave. El cliente conserva diez segundos por operación durante la transferencia
+y amplía únicamente la espera de la confirmación final a 300 segundos. Muestra un aviso
+al terminar la subida, antes de esperar el procesamiento. Si ese plazo también se agota,
+revisar el servidor antes de reenviar: puede terminar y encolar el resultado después.
+Este margen permite probar archivos grandes, pero no acredita escalabilidad ni aceleración.
 
 ## 2. Algoritmo y criterios
 
@@ -138,6 +139,20 @@ coordinada y configuración de procesos y claves.
 sintéticos mediante `MPI_Allreduce` y comprueba `1 + 2 + 3 = 6`. `--oversubscribe` permite
 tres procesos aunque haya menos ranuras; `--tag-output` identifica sus salidas.
 Ejecutar como usuario normal.
+
+El 30/11/2026 se corrigió la confirmación de archivos grandes: la espera final
+del cliente pasó de 10 a 300 segundos, conservando el límite inicial de 10 segundos.
+`make test` comprueba ahora una confirmación demorada 12 segundos y un READY que
+no llega dentro del plazo corto, además de desconexiones y estados inválidos.
+
+La prueba posterior con `grande.txt` de 256 MiB y un rango por computadora
+(`jian-Victus`, `administradorce-OptiPlex-7000` y `meliubuntu`) confirmó el envío en
+33,17 segundos totales, con 29,42 segundos de espera final. Se verificaron el texto
+exacto, la autenticación del cifrado almacenado, todos los conteos y la parada
+coordinada. Ganó `operativos` con 16777216 apariciones; `nodo` y `dato` tuvieron
+8388608 cada una. Se utilizó otro puerto y salidas temporales, con el brazo
+deshabilitado. El registro de esta ejecución está en
+`build/three-host/large-confirmation.log`; la medición aislada no acredita aceleración.
 
 ## 4. Ejecución en tres computadoras Linux
 

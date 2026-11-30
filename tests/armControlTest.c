@@ -260,6 +260,76 @@ static void verifyFeedbackErrors(void) {
 }
 
 /**
+ * @brief Comprueba contacto demorado, retirada por ausencia y paro durante la espera inferior.
+ */
+static void verifyContactWait(void) {
+    // Los 200 ms reproducen una respuesta que llegaría después del antiguo margen de 80 ms.
+    const unsigned int delayedFeedbackMs = 200;
+
+    for (unsigned int scenario = 0; scenario < 3; scenario++) {
+        ArmController arm;
+        uint32_t nowMs = 0;
+        uint32_t contactStartedAt;
+        TypistCommandFrame press = commandFrame(TYPIST_COMMAND_PRESS, 42, 0);
+        TypistCommandFrame feedback = commandFrame(TYPIST_COMMAND_FEEDBACK, 42, 'q');
+        TypistCommandFrame stop = commandFrame(TYPIST_COMMAND_STOP, 0, 0);
+
+        prepareReady(&arm, &nowMs);
+        assert(armControllerCommand(&arm, &press, nowMs));
+        // Alcanza el límite sin inventar un contacto ni superar la referencia de la tecla.
+        for (unsigned int elapsed = 0; elapsed < 5000 &&
+             arm.positions[2] > TYPIST_Q_PRESS_ELBOW; elapsed++) {
+            armControllerTouch(&arm, nowMs);
+            armControllerTick(&arm, nowMs++);
+            assert(arm.state == TYPIST_STATE_PRESSING);
+            assert(arm.positions[2] >= TYPIST_Q_PRESS_ELBOW);
+        }
+        assert(arm.positions[2] == TYPIST_Q_PRESS_ELBOW);
+        // Completa el intervalo del último grado antes de comenzar la espera de contacto.
+        for (unsigned int elapsed = 0; elapsed < 18; elapsed++) {
+            armControllerTouch(&arm, nowMs);
+            armControllerTick(&arm, nowMs++);
+        }
+        contactStartedAt = nowMs - 1;
+        assert(arm.nextStepMs - contactStartedAt == TYPIST_ARM_CONTACT_WAIT_MS);
+        for (unsigned int elapsed = 1; elapsed < delayedFeedbackMs; elapsed++) {
+            armControllerTouch(&arm, nowMs);
+            armControllerTick(&arm, nowMs++);
+            assert(arm.state == TYPIST_STATE_PRESSING && arm.error == TYPIST_ERROR_NONE);
+            assert(arm.positions[0] == TYPIST_Q_BASE);
+            assert(arm.positions[1] == TYPIST_Q_SHOULDER);
+            assert(arm.positions[2] == TYPIST_Q_PRESS_ELBOW);
+        }
+        if (scenario == 0) {
+            // Una letra demorada interrumpe la espera; no aguarda hasta el plazo completo.
+            assert(armControllerCommand(&arm, &feedback, nowMs));
+            assert(arm.state == TYPIST_STATE_RETREATING && arm.error == TYPIST_ERROR_NONE);
+            advanceUntil(&arm, &nowMs, TYPIST_STATE_DONE);
+            assert(arm.feedbackCount == 1);
+        } else if (scenario == 1) {
+            // La ausencia de letra conserva el margen completo y después produce retirada y error.
+            for (unsigned int elapsed = delayedFeedbackMs;
+                 elapsed < TYPIST_ARM_CONTACT_WAIT_MS; elapsed++) {
+                armControllerTouch(&arm, nowMs);
+                armControllerTick(&arm, nowMs++);
+                assert(arm.state == TYPIST_STATE_PRESSING);
+                assert(arm.positions[2] == TYPIST_Q_PRESS_ELBOW);
+            }
+            armControllerTouch(&arm, nowMs);
+            armControllerTick(&arm, nowMs++);
+            assert(arm.state == TYPIST_STATE_RETREATING && arm.error == TYPIST_ERROR_NO_KEY);
+            advanceUntil(&arm, &nowMs, TYPIST_STATE_ERROR);
+        } else {
+            // STOP conserva prioridad y no reactiva señales cuando vence la espera cancelada.
+            assert(armControllerCommand(&arm, &stop, nowMs));
+            assertStopped(&arm);
+            armControllerTick(&arm, contactStartedAt + TYPIST_ARM_CONTACT_WAIT_MS + 100);
+            assertStopped(&arm);
+        }
+    }
+}
+
+/**
  * @brief Reproduce H repetida tras una retirada completa sin ordenar un segundo descenso.
  */
 static void verifyHSingleRetreat(void) {
@@ -462,11 +532,12 @@ int main(void) {
     verifyQShoulderLast();
     verifyConfirmedPress();
     verifyFeedbackErrors();
+    verifyContactWait();
     verifyHSingleRetreat();
     verifyStopsAndRecovery();
     verifyClockWrap();
     verifyAllKeys();
     verifyOtherKeyErrors();
-    puts("PASS: A-Z map, Q shoulder last, motion limits, clearance, feedback, replay and watchdog");
+    puts("PASS: A-Z map, motion limits, contact wait, immediate retreat, stop and watchdog");
     return 0;
 }

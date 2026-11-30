@@ -23,7 +23,27 @@ La clave está excluida de Git y `keygen` no sobrescribe una existente.
 
 ## Ejecución
 
-Terminal 1, iniciar el servidor:
+Para la configuración de **las tres computadoras ya preparadas**, abrir automáticamente
+una ventana para el servidor MPI y otra para el cliente:
+
+```sh
+make run
+```
+
+Requiere el escritorio GNOME y la configuración local `build/three-host/run-current.sh`
+con las direcciones y rutas de los tres equipos. Las otras computadoras deben estar
+encendidas y accesibles por SSH. Detecta el único `/dev/typistN` conectado y, si hace
+falta, solicita la contraseña de `sudo` para dar acceso al usuario actual al dispositivo.
+Para elegirlo explícitamente: `make run ARM_DEVICE=/dev/typist1`.
+Para probar sin brazo: `make run ARM_DEVICE=none`.
+
+El cliente se abre cuando el servidor anuncia que está escuchando; un puerto ocupado
+produce un aviso. En el cliente, escribir `enviar grande.txt` (o el archivo deseado);
+después dar foco a la ventana del servidor y pulsar Enter para autorizar el brazo.
+Los registros de cada ejecución quedan en `build/terminals.*/`. Este comando compila
+los ejecutables locales; conserva la preparación existente de los nodos remotos.
+
+Para iniciar manualmente el servidor de solo almacenamiento, usar la terminal 1:
 
 ```sh
 make server
@@ -54,6 +74,12 @@ make client PORT=6000
 ```
 
 También se pueden configurar `ADDRESS`, `INPUT_DIR`, `OUTPUT_FILE` y `KEY_FILE`.
+
+El cliente mantiene diez segundos por operación de red durante la transferencia.
+Después de subir el archivo muestra un aviso y espera hasta **cinco minutos** por
+la confirmación final, para permitir el procesamiento MPI de archivos grandes.
+Si se pierde esa confirmación, revisar el servidor antes de reenviar: el trabajo
+puede haber terminado y estar esperando autorización para el brazo.
 
 ## Pruebas y limpieza
 
@@ -124,8 +150,9 @@ conservando sus posiciones y marcas experimentales; copiarlas no acredita nuevas
 
 Se utiliza una interfaz USB de fabricante y protocolo v2 de 16 bytes, con capacidades
 `0x1f` para A–Z. Actualizar juntos módulo, biblioteca y firmware. Los parámetros
-USB siguen siendo de laboratorio. El conteo se representa con QWERTYUIOP para
-1234567890, según lo confirmado por el usuario. La integración MPI ya permite
+USB siguen siendo de laboratorio. Al terminar la palabra, la consola activa el modo
+numérico: QWERTYUIOP representa 0123456789 y muestra el conteo como dígitos.
+Por ejemplo, COMUN más la tecla U se presenta como `COMUN 6`. La integración MPI ya permite
 encolar el resultado para el brazo; falta validar físicamente una secuencia
 completa y definir la señal final.
 Las referencias y los límites del montaje necesitan validación física por tecla.

@@ -5,7 +5,7 @@
 #define RETREAT_STEP_MS 2
 #define ENABLE_SETTLE_MS 600
 #define APPROACH_SETTLE_MS 200
-#define KEY_TIMEOUT_MS 80
+#define KEY_TIMEOUT_MS TYPIST_ARM_CONTACT_WAIT_MS
 #define RELEASE_SETTLE_MS 500
 #define BASE_AXIS 0
 #define SHOULDER_AXIS 1
@@ -233,6 +233,7 @@ void armControllerTick(ArmController *arm, uint32_t nowMs) {
             break;
         case PHASE_DESCEND:
             if (stepAxis(arm, ELBOW_AXIS, calibration->pressElbow, nowMs, STEP_MS)) {
+                // Mantiene el límite para permitir asentamiento; FEEDBACK inicia retirada inmediata.
                 arm->phase = PHASE_CONTACT_WAIT;
                 arm->nextStepMs = nowMs + KEY_TIMEOUT_MS;
             }

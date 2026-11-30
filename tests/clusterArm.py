@@ -88,9 +88,11 @@ def main():
             upload("otro otro", success=False)
             os.write(master, b"\r")
             pump_until(b"arm result physically confirmed word=COMUN count=6", mode="success")
-            assert b"confirmed sequence=COMUNY (6 letters)" in output
-            assert b"".join(re.findall(rb"TEST: press key=([A-Z])", output)) == b"COMUNY"
-            print("PASS: real TCP + three MPI ranks + queued COMUN/6 + confirmed COMUNY", flush=True)
+            assert b"confirmed sequence=COMUNU (6 letters)" in output
+            assert b"".join(re.findall(rb"TEST: press key=([A-Z])", output)) == b"COMUNU"
+            assert output.count(b"numeric mode active: QWERTYUIOP -> 0123456789") == 1
+            assert b"RESULT: COMUN 6" in output
+            print("PASS: real TCP + three MPI ranks + numeric mode + displayed COMUN 6", flush=True)
             print("PASS: queue full rejects replacement; no movement before Enter", flush=True)
 
             output.clear()
@@ -101,6 +103,7 @@ def main():
             pump_until(b"no automatic retry", mode="repeat")
             assert len(re.findall(rb"TEST: press", output)) == 1
             assert b"PASS:" not in output
+            assert b"RESULT:" not in output and b"numeric mode active:" not in output
             print("PASS: repeated key cancels result without replay or next letter", flush=True)
 
             output.clear()

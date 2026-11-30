@@ -7,6 +7,8 @@
  * @param port Puerto decimal entre 1 y 65535, no NULL.
  * @param filePath Ruta del archivo, no NULL; no debe modificarse durante el envío.
  * La clave se carga desde TYPIST_KEY_FILE, o keys/client.key si no está definida la variable.
+ * Las operaciones de transferencia esperan hasta 10 s; la confirmación final, hasta 300 s.
+ * Perder la confirmación no acredita que el servidor haya descartado el documento.
  * @return 0 si el servidor confirmó éxito, -1 si hubo un error, ya registrado.
  */
 int runClient(const char *address, const char *port, const char *filePath);

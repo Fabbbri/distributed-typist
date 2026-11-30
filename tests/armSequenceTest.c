@@ -11,7 +11,8 @@
 #include <string.h>
 #include <time.h>
 
-enum {SUCCESS, REPEAT, WRONG, CANCEL_START, CANCEL_APPROACH, LOST, UNCERTAIN, BUSY, LATE};
+enum {SUCCESS, REPEAT, WRONG, CANCEL_START, CANCEL_APPROACH, LOST, UNCERTAIN, BUSY, LATE,
+    CANCEL_NUMBER_MODE, REPEAT_NUMBER_MODE};
 static ArmController arm;
 static uint64_t nowMs;
 static unsigned int observedId;
@@ -22,6 +23,7 @@ static unsigned int stops;
 static int mode;
 static char confirmed[128];
 static size_t confirmedLength;
+static unsigned int numberModeTransitions;
 
 /**
  * @brief Sustituye el reloj para recorrer el controlador real sin esperas físicas.
@@ -116,7 +118,8 @@ static int readKeyboard(void *opaque, unsigned int timeoutMs, unsigned char *cha
     }
     if ((events == 0 && arm.state == TYPIST_STATE_PRESSING &&
          arm.positions[2] < typistGetCalibration(arm.key)->approachElbow - 8) ||
-        (events == 1 && mode == REPEAT && arm.state == TYPIST_STATE_RETREATING)) {
+        (events == 1 && arm.state == TYPIST_STATE_RETREATING &&
+         (mode == REPEAT || (mode == REPEAT_NUMBER_MODE && numberModeTransitions != 0)))) {
         events++;
         *character = mode == WRONG ? (arm.key == 'Q' ? 'w' : 'q') :
             (unsigned char)(arm.key + ('a' - 'A'));
@@ -127,17 +130,32 @@ static int readKeyboard(void *opaque, unsigned int timeoutMs, unsigned char *cha
 
 /**
  * @brief Registra únicamente letras que la biblioteca ya confirmó mediante DONE.
- * @param opaque No utilizado.
+ * @param opaque Resultado preparado utilizado para validar la transición de modo.
  * @param stage Etapa anunciada por la biblioteca.
  * @param completed Letras confirmadas.
  * @param total Cantidad total de letras.
  * @param key Letra anunciada o cero.
- * @return Cero.
+ * @return Cero, o -1 con ECANCELED al simular cancelación en la transición numérica.
  */
 static int observeProgress(void *opaque, const char *stage, size_t completed,
                              size_t total, unsigned char key) {
-    (void)opaque;
+    const ArmResult *plan = opaque;
     assert(completed <= total);
+    if (strcmp(stage, "number-mode") == 0) {
+        assert(completed == strlen(plan->word) && confirmedLength == completed);
+        assert(approaches == completed && presses == completed);
+        assert(numberModeTransitions++ == 0);
+        if (mode == CANCEL_NUMBER_MODE) {
+            errno = ECANCELED;
+            return -1;
+        }
+    }
+    if (strcmp(stage, "word") == 0) {
+        assert(numberModeTransitions == 0);
+    }
+    if (strcmp(stage, "count") == 0) {
+        assert(numberModeTransitions == 1);
+    }
     if (strcmp(stage, "confirmed") == 0) {
         assert(arm.state == TYPIST_STATE_DONE && arm.feedbackCount == 1 && arm.error == 0);
         assert(confirmedLength + 1 < sizeof(confirmed));
@@ -145,6 +163,7 @@ static int observeProgress(void *opaque, const char *stage, size_t completed,
     }
     if (strcmp(stage, "done") == 0) {
         assert(stops == 1 && arm.state == TYPIST_STATE_STOPPED && completed == total);
+        assert(numberModeTransitions == 1);
     }
     return 0;
 }
@@ -159,6 +178,7 @@ static void resetTrial(int nextMode) {
     mode = nextMode;
     approaches = presses = stops = observedId = events = 0;
     confirmedLength = 0;
+    numberModeTransitions = 0;
     memset(confirmed, 0, sizeof(confirmed));
     if (mode == BUSY) {
         arm.commandId = 77;
@@ -173,10 +193,10 @@ static void verifyPreparation(void) {
     char oversized[ARM_WORD_BYTES + 2];
 
     assert(armPrepareResult("común123", 6, &plan) == 0);
-    assert(strcmp(plan.word, "COMUN") == 0 && strcmp(plan.countKeys, "Y") == 0);
+    assert(strcmp(plan.word, "COMUN") == 0 && strcmp(plan.countKeys, "U") == 0);
     assert(armPrepareResult("ÁÉÍÓÚüñç", UINT64_C(1234567890), &plan) == 0);
     assert(strcmp(plan.word, "AEIOUUNC") == 0);
-    assert(strcmp(plan.countKeys, "QWERTYUIOP") == 0);
+    assert(strcmp(plan.countKeys, "WERTYUIOPQ") == 0);
     assert(armPrepareResult("a\xcc\x81rbol", UINT64_MAX, &plan) == 0);
     assert(strcmp(plan.word, "ARBOL") == 0 && strlen(plan.countKeys) == 20);
     assert(armPrepareResult("123", 1, &plan) == -1 && errno == ENODATA);
@@ -193,7 +213,7 @@ static void verifyPreparation(void) {
 /** @brief Ejecuta secuencias completas y fallos sin enviar PWM ni abrir USB. @return Cero al pasar. */
 int main(void) {
     ArmResult plan;
-    ArmSequenceIo io = {readKeyboard, NULL, observeProgress, NULL};
+    ArmSequenceIo io = {readKeyboard, NULL, observeProgress, &plan};
     const int failures[] = {REPEAT, WRONG, CANCEL_START, CANCEL_APPROACH, LOST,
         UNCERTAIN, BUSY, LATE};
 
@@ -201,11 +221,24 @@ int main(void) {
     resetTrial(SUCCESS);
     assert(armPrepareResult("común", 6, &plan) == 0);
     assert(armWriteResult(17, &plan, &io) == 0);
-    assert(strcmp(confirmed, "COMUNY") == 0 && approaches == 6 && presses == 6 && stops == 1);
+    assert(strcmp(confirmed, "COMUNU") == 0 && approaches == 6 && presses == 6 && stops == 1);
     resetTrial(SUCCESS);
     assert(armPrepareResult("HH", 10, &plan) == 0);
     assert(armWriteResult(17, &plan, &io) == 0);
-    assert(strcmp(confirmed, "HHQP") == 0 && approaches == 4 && stops == 1);
+    assert(strcmp(confirmed, "HHWQ") == 0 && approaches == 4 && stops == 1);
+    resetTrial(SUCCESS);
+    assert(armPrepareResult("qwerty", UINT64_C(1234567890), &plan) == 0);
+    assert(armWriteResult(17, &plan, &io) == 0);
+    assert(strcmp(confirmed, "QWERTYWERTYUIOPQ") == 0 && numberModeTransitions == 1);
+    resetTrial(CANCEL_NUMBER_MODE);
+    assert(armPrepareResult("HOLA", 6, &plan) == 0);
+    assert(armWriteResult(17, &plan, &io) == -1 && errno == ECANCELED);
+    assert(strcmp(confirmed, "HOLA") == 0 && approaches == 4 && presses == 4 && stops == 1);
+    resetTrial(REPEAT_NUMBER_MODE);
+    assert(armPrepareResult("HOLA", 10, &plan) == 0);
+    assert(armWriteResult(17, &plan, &io) == -1);
+    assert(strcmp(confirmed, "HOLA") == 0 && numberModeTransitions == 1);
+    assert(approaches == 5 && presses == 5 && stops == 1);
     for (size_t index = 0; index < sizeof(failures) / sizeof(failures[0]); index++) {
         resetTrial(failures[index]);
         assert(armPrepareResult("HOLA", 6, &plan) == 0);

@@ -6,6 +6,8 @@
 
 #define ARM_WORD_BYTES 4096
 #define ARM_COUNT_BYTES 21
+// El índice decimal de cada tecla define el modo numérico: Q=0, ..., P=9.
+#define ARM_COUNT_KEY_MAP "QWERTYUIOP"
 
 /** Resultado propio, normalizado y validado antes de mover el dispositivo. */
 typedef struct {
@@ -27,7 +29,7 @@ typedef struct {
 } ArmSequenceIo;
 
 /**
- * @brief Prepara letras A–Z y representa 1234567890 mediante QWERTYUIOP.
+ * @brief Prepara letras A–Z y representa 0123456789 mediante QWERTYUIOP.
  * @param word Palabra UTF-8 de hasta ARM_WORD_BYTES; elimina dígitos y marcas de acento.
  * @param count Conteo positivo; conserva los 64 bits.
  * @param result Destino no NULL; se publica solo tras validar toda la entrada.
@@ -44,6 +46,8 @@ int armPrepareResult(const char *word, uint64_t count, ArmResult *result);
  * @return 0 solo tras confirmar todas las letras y STOP; -1 con errno ante fallo o cancelación.
  * Espera hasta 60 s por inicio y por letra. Espacio, !, Esc o Ctrl+C cancelan.
  * Detiene su propia operación al salir, sin reintentos ni recuperación automática.
+ * Notifica number-mode una vez al completar la palabra, antes de cualquier tecla del conteo.
+ * El lector devuelve las letras físicas originales para validar el firmware.
  * El llamador conserva la configuración de terminal y la propiedad del descriptor.
  */
 int armWriteResult(int deviceFd, const ArmResult *result, const ArmSequenceIo *io);

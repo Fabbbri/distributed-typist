@@ -635,10 +635,10 @@ todos los participantes antes de arrancar.
 | Los tres rangos muestran `jian-Victus` | Se lanzó una prueba local. Usar el comando completo de la sección 8.1 con sus dos contextos separados por `:`. |
 | SSH funciona pero `mpiSmoke` se bloquea | Revisar la comunicación de red entre los procesos. SSH permite el arranque; MPI utiliza conexiones adicionales. No desactivar el firewall como solución general. |
 
-El cliente tiene una espera de diez segundos por operación de recepción. Un envío
-muy grande puede perder la confirmación final aunque el procesamiento termine
-después; comenzar con el ejemplo pequeño. No volver a enviar automáticamente sin
-revisar primero los registros del servidor.
+El cliente mantiene diez segundos por operación durante la transferencia y espera
+hasta 300 segundos por la confirmación final del procesamiento. Si también vence
+ese plazo, puede terminar el trabajo en el servidor después; revisar sus registros
+antes de volver a enviar el documento.
 
 ## 13. Incorporar una tercera computadora
 

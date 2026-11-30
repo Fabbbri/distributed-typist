@@ -71,7 +71,46 @@ static int armOutputCancelled(void *opaque) {
 }
 
 /**
- * @brief Presenta la autorización y el progreso de letras confirmadas en la consola local.
+ * @brief Muestra el prefijo confirmado, interpretando las teclas del conteo como dígitos.
+ * @param output Consumidor con resultado preparado, no NULL.
+ * @param completed Cantidad positiva de teclas confirmadas por la biblioteca.
+ * @param key Última tecla física confirmada, en mayúscula.
+ * @return 0 al presentar el prefijo, -1 con errno ante incongruencia o error de terminal.
+ */
+static int displayConfirmedCharacter(ArmOutput *output, size_t completed, unsigned char key) {
+    size_t wordLength = strlen(output->result.word);
+    char digits[ARM_COUNT_BYTES];
+    const char mapping[] = ARM_COUNT_KEY_MAP;
+    const char *digitKey;
+    size_t digitCount;
+    int length;
+
+    // Durante la palabra, incluso Q/W/E/R/T/Y/U/I/O/P se muestran como letras.
+    if (completed > 0 && completed <= wordLength &&
+        key == (unsigned char)output->result.word[completed - 1]) {
+        return dprintf(output->terminalFd, "TYPING: %.*s\n", (int)completed,
+                       output->result.word) < 0 ? -1 : 0;
+    }
+    if (completed <= wordLength) {
+        errno = EPROTO;
+        return -1;
+    }
+    // Convierte la tecla ya confirmada; el firmware sigue recibiendo la letra original.
+    length = snprintf(digits, sizeof(digits), "%" PRIu64, output->result.count);
+    digitCount = completed - wordLength;
+    digitKey = strchr(mapping, key);
+    if (length <= 0 || (size_t)length >= sizeof(digits) || digitCount > (size_t)length ||
+        digitKey == NULL || *digitKey == '\0' ||
+        digits[digitCount - 1] != (char)('0' + (digitKey - mapping))) {
+        errno = EPROTO;
+        return -1;
+    }
+    return dprintf(output->terminalFd, "TYPING: %s %.*s\n", output->result.word,
+                   (int)digitCount, digits) < 0 ? -1 : 0;
+}
+
+/**
+ * @brief Presenta autorización, transición numérica y caracteres confirmados en la consola.
  * @param opaque Consumidor.
  * @param stage Etapa de la biblioteca.
  * @param completed Letras confirmadas.
@@ -86,19 +125,30 @@ static int armOutputProgress(void *opaque, const char *stage, size_t completed,
 
     if (strcmp(stage, "await-enter") == 0) {
         result = dprintf(output->terminalFd,
-            "\nINFO: arm result word=%s count=%" PRIu64 " encoded-count=%s\n"
+            "\nINFO: letter mode active\n"
+            "INFO: arm result word=%s count=%" PRIu64 " encoded-count=%s\n"
             "INFO: keep this terminal focused; Enter starts the whole result; "
             "Space/!/Esc/Ctrl+C cancels; do not type the expected letters\n",
             output->result.word, output->result.count, output->result.countKeys);
+    } else if (strcmp(stage, "number-mode") == 0) {
+        result = dprintf(output->terminalFd,
+            "INFO: numeric mode active: " ARM_COUNT_KEY_MAP " -> 0123456789\n");
     } else if (strcmp(stage, "done") == 0) {
         result = dprintf(output->terminalFd,
+            "RESULT: %s %" PRIu64 "\n"
             "PASS: arm result complete; confirmed sequence=%s%s (%zu letters)\n",
-            output->result.word, output->result.countKeys, completed);
+            output->result.word, output->result.count, output->result.word,
+            output->result.countKeys, completed);
     } else {
         result = dprintf(output->terminalFd, "INFO: arm %s %zu/%zu key=%c\n",
                          stage, completed, total, key);
     }
-    return result < 0 ? -1 : 0;
+    if (result < 0) {
+        return -1;
+    }
+    // El texto visible avanza con confirmaciones físicas, nunca solo con órdenes enviadas.
+    return strcmp(stage, "confirmed") == 0 ?
+        displayConfirmedCharacter(output, completed, key) : 0;
 }
 
 /**
